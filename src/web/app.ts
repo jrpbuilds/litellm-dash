@@ -516,15 +516,23 @@ function drawChartFrame() {
 
   for (let b = 0; b < labels.length; b++) {
     const x0 = layout.x0(b);
-    let stack = 0;
-    let topSi = -1;
-    for (let si = scaled.length - 1; si >= 0; si--)
-      if (scaled[si][b] > 0) {
-        topSi = si;
-        break;
-      }
-    if (topSi < 0) continue;
+    let total = 0;
+    for (let si = 0; si < scaled.length; si++) total += scaled[si][b];
+    if (total <= 0) continue;
     ctx.globalAlpha = selectedBucket === null || selectedBucket === b ? 1 : 0.42;
+    const yBarBottom = y(0);
+    const yBarTop = y(total);
+    // The rounded corners belong to the BAR's silhouette, not to whichever
+    // series caps it: a 1px top segment must not yield a square bar top, so
+    // the outline is rounded for the whole stack and segments fill inside it.
+    if (rounded && radius > 0) {
+      const r = Math.min(radius, (yBarBottom - yBarTop) / 2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x0, yBarTop, layout.barW, yBarBottom - yBarTop, [r, r, 0, 0]);
+      ctx.clip();
+    }
+    let stack = 0;
     for (let si = 0; si < scaled.length; si++) {
       const v = scaled[si][b];
       if (v <= 0) continue;
@@ -535,16 +543,10 @@ function drawChartFrame() {
       grad.addColorStop(0, series[si].barTop);
       grad.addColorStop(1, series[si].barBottom);
       ctx.fillStyle = grad;
-      // round only the top edge of the topmost segment
-      if (rounded && si === topSi && radius > 0 && segH > radius * 2) {
-        ctx.beginPath();
-        ctx.roundRect(x0, yTop, layout.barW, segH, [radius, radius, 0, 0]);
-        ctx.fill();
-      } else {
-        ctx.fillRect(x0, yTop, layout.barW, segH);
-      }
+      ctx.fillRect(x0, yTop, layout.barW, segH);
       stack += v;
     }
+    if (rounded && radius > 0) ctx.restore();
   }
   ctx.globalAlpha = 1;
 }
