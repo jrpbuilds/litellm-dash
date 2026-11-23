@@ -60,6 +60,7 @@ const PROVIDER_COLOR_PINNED: Record<string, string> = {
   "opencode-go": "#3ecf8e", // model-palette green (Cursor hero)
   routeway: "#f87171", // provider red (distinct from zai blue / agnes purple)
   "agnes-ai": "#a855f7", // Agnes AI purple
+  mistral: "#fa500f", // Mistral brand orange-red
 };
 /** Hues for pinned providers — chips and the detail-card --h var. */
 const PROVIDER_HUE_PINNED: Record<string, number> = {
@@ -68,6 +69,7 @@ const PROVIDER_HUE_PINNED: Record<string, number> = {
   "opencode-go": 153, // hue of #3ecf8e
   routeway: 0, // hue of #f87171 red
   "agnes-ai": 270, // hue of #a855f7 purple
+  mistral: 12, // hue of #fa500f
 };
 const providerHue = (name: string): number => PROVIDER_HUE_PINNED[name] ?? nameHash(name, 360);
 
@@ -900,6 +902,42 @@ const CAP_ICONS: [boolean, string, string][] = [
   [true, "vision", `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.06 12.35a1 1 0 0 1 0-.7C3.42 8.13 7.21 5 12 5s8.58 3.13 9.94 6.65a1 1 0 0 1 0 .7C20.58 15.87 16.79 19 12 19s-8.58-3.13-9.94-6.65Z"/><circle cx="12" cy="12" r="3"/></svg>`],
 ];
 
+/** Family grouping: model cards cluster under a family header derived from
+ *  the leading slug of the name (glm-5.3 + glm-5.4 → GLM). Prefix rule, not
+ *  a per-model map — new families (grok-*, seedream-*) group automatically.
+ *  House rule (user, 2026-11-23): model families are ALWAYS grouped together
+ *  on this page; keep alphabetical order WITHIN a family. */
+const FAMILY_LABEL: Record<string, string> = {
+  glm: "GLM",
+  mistral: "Mistral",
+  seedream: "Seedream",
+};
+
+function familyOf(name: string): string {
+  const slug = (name.split("-")[0] || name).toLowerCase();
+  return FAMILY_LABEL[slug] ?? slug.charAt(0).toUpperCase() + slug.slice(1);
+}
+
+/** First version-like run in a name as a comparable list: "glm-5.4" ->
+ *  [5,4], "glm-5.3-flash" -> [5,3]. Names without digits sort oldest. */
+function versionOf(name: string): number[] {
+  const m = name.match(/\d+(?:\.\d+)*/);
+  return m ? m[0].split(".").map(Number) : [];
+}
+
+/** Newest-first within a family (user, 2026-11-23): higher version wins
+ *  ("glm-5.4" above "glm-5.3"); at equal version the bare model precedes
+ *  its variants ("glm-5.3" above "glm-5.3-flash"), then alphabetical. */
+function newerFirst(a: string, b: string): number {
+  const va = versionOf(a);
+  const vb = versionOf(b);
+  for (let i = 0; i < Math.max(va.length, vb.length); i++) {
+    const d = (vb[i] ?? 0) - (va[i] ?? 0);
+    if (d) return d;
+  }
+  return a.split("-").length - b.split("-").length || a.localeCompare(b);
+}
+
 function renderModels(resp: ModelsResp) {
   const grid = $("modelsgrid");
   const sub = $("modelssub");
@@ -921,7 +959,36 @@ function renderModels(resp: ModelsResp) {
       ? "Every model on the gateway; all-time usage."
       : "All-time usage per model. Set LITELLM_DASH_PROXY_URL to list models that have not been called.";
   }
-  grid.innerHTML = resp.models.map((m) => modelCard(m, resp.days === "all")).join("");
+  // Display order: retired cards sink to the bottom; families keep their
+  // alphabetical first-appearance order; within a family newest model first.
+  const famOrder = new Map<string, number>();
+  for (const m of resp.models) {
+    const f = familyOf(m.name);
+    if (!famOrder.has(f)) famOrder.set(f, famOrder.size);
+  }
+  const ordered = [...resp.models].sort(
+    (a, b) =>
+      (a.retired ? 1 : 0) - (b.retired ? 1 : 0) ||
+      (famOrder.get(familyOf(a.name)) ?? 0) - (famOrder.get(familyOf(b.name)) ?? 0) ||
+      newerFirst(a.name, b.name),
+  );
+  const counts = new Map<string, number>();
+  for (const m of ordered) {
+    const f = familyOf(m.name);
+    counts.set(f, (counts.get(f) ?? 0) + 1);
+  }
+  let html = "";
+  let fam: string | null = null;
+  for (const m of ordered) {
+    const f = familyOf(m.name);
+    if (f !== fam) {
+      fam = f;
+      const n = counts.get(f) ?? 0;
+      html += `<div class="famhead"><span class="famname">${f}</span><span class="famcount">${n} ${n === 1 ? "model" : "models"}</span></div>`;
+    }
+    html += modelCard(m, resp.days === "all");
+  }
+  grid.innerHTML = html;
 }
 
 /** Slim stacked bar (request share per provider) + counts legend, drawn only

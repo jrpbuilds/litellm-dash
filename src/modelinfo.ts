@@ -58,6 +58,7 @@ function bool(v: unknown): boolean {
  * log table. */
 const HOST_PROVIDER: [RegExp, string][] = [
   [/^api\.z\.ai$/i, "zai-coding"],
+  [/^api\.mistral\.ai$/i, "mistral"],
   [/opencode\.ai$/i, "opencode-go"],
   [/^api\.routeway\.ai$/i, "routeway"],
 ];

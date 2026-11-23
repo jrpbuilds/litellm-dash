@@ -803,6 +803,27 @@ tbody tr:hover {
   flex-direction: column;
   gap: 10px;
 }
+/* Family section header (GLM / Mistral / …) — slim muted caps row. */
+.famhead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 14px 2px 0;
+}
+.famhead:first-child {
+  padding-top: 0;
+}
+.famname {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.famcount {
+  font-size: 12px;
+  color: var(--muted);
+}
 .models-none {
   color: var(--muted);
   text-align: center;
