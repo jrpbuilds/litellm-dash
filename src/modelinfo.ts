@@ -61,6 +61,7 @@ const HOST_PROVIDER: [RegExp, string][] = [
   [/^api\.mistral\.ai$/i, "mistral"],
   [/opencode\.ai$/i, "opencode-go"],
   [/^api\.routeway\.ai$/i, "routeway"],
+  [/^vibe-bridge$/i, "mistral-vibe"],
 ];
 /** Native providers that hide their api_base — brand by prefix instead. */
 const PREFIX_PROVIDER: Record<string, string> = { zai: "zai-coding" };

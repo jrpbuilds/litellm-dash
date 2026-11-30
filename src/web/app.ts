@@ -61,6 +61,7 @@ const PROVIDER_COLOR_PINNED: Record<string, string> = {
   routeway: "#f87171", // provider red (distinct from zai blue / agnes purple)
   "agnes-ai": "#a855f7", // Agnes AI purple
   mistral: "#fa500f", // Mistral brand orange-red
+  "mistral-vibe": "#fbbf24", // Vibe ACP bridge lane (amber — mistral family, distinct from API orange-red)
 };
 /** Hues for pinned providers — chips and the detail-card --h var. */
 const PROVIDER_HUE_PINNED: Record<string, number> = {
@@ -70,6 +71,7 @@ const PROVIDER_HUE_PINNED: Record<string, number> = {
   routeway: 0, // hue of #f87171 red
   "agnes-ai": 270, // hue of #a855f7 purple
   mistral: 12, // hue of #fa500f
+  "mistral-vibe": 43, // hue of #fbbf24 amber
 };
 const providerHue = (name: string): number => PROVIDER_HUE_PINNED[name] ?? nameHash(name, 360);
 
