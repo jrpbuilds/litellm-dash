@@ -665,6 +665,59 @@ describe("session secret", () => {
   });
 });
 
+describe("events stream", () => {
+  test("SSE streams a retry hint and is uncacheable", async () => {
+    const srv = await startServer(testConfig(), { db: data.db });
+    try {
+      const res = await srv.get("/api/events");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/event-stream");
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      // read the first chunk, then close — the open stream must not hang the test
+      const reader = res.body!.getReader();
+      const { value, done } = await reader.read();
+      expect(done).toBe(false);
+      expect(new TextDecoder().decode(value!)).toContain("retry");
+      await reader.cancel();
+    } finally {
+      srv.stop();
+    }
+  });
+
+  test("an insert ticks the stream with the new id", async () => {
+    const db = tempUsageDb();
+    const srv = await startServer(testConfig(), { db: db.db });
+    try {
+      const res = await srv.get("/api/events");
+      const reader = res.body!.getReader();
+      const dec = new TextDecoder();
+      // first chunk is the retry hint; the next is the change event for the seed row
+      await reader.read();
+      db.seed({ ts: iso(Date.now()), model: "alpha", prompt_tokens: 5, completion_tokens: 5 });
+      let framed = "";
+      for (let i = 0; i < 5 && !framed.includes("event: change"); i++) {
+        const { value } = await reader.read();
+        framed += dec.decode(value);
+      }
+      expect(framed).toContain("event: change");
+      expect(framed).toContain('"id":');
+      await reader.cancel();
+    } finally {
+      srv.stop();
+      db.cleanup();
+    }
+  });
+
+  test("events are gated in token mode", async () => {
+    const srv = await startServer(testConfig({ token: "t" }), { db: data.db });
+    try {
+      expect((await srv.get("/api/events")).status).toBe(401);
+    } finally {
+      srv.stop();
+    }
+  });
+});
+
 describe("static brand assets", () => {
   let srv: Awaited<ReturnType<typeof startServer>>;
   beforeAll(async () => (srv = await startServer(testConfig(), { db: data.db })));

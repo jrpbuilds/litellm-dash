@@ -424,6 +424,73 @@ export async function createServer(cfg: Config, deps: ServerDeps = {}) {
     return withSecurity(Response.redirect("/login", 303), "no-store");
   };
 
+  /**
+   * Live-update stream (SSE): a `change` event the moment the log changes,
+   * so the dashboard reflects requests ~1s after they land instead of on a
+   * fixed poll. The probe is one indexed MAX(id) query per second for ALL
+   * connected tabs combined and runs only while someone is watching; ticks
+   * are a few bytes, and `: ping` heartbeats keep proxies from idling the
+   * connection out. Events carry the new id so clients can ignore repeats.
+   */
+  const streams = new Set<{ send: (chunk: string) => void }>();
+  let probeTimer: ReturnType<typeof setInterval> | null = null;
+  let lastProbedId: number | null = null;
+  const PROBE_MS = 1_000;
+  const HEARTBEAT_MS = 25_000;
+
+  const probe = () => {
+    const id = q.latestRequestId(db);
+    if (id === lastProbedId) return;
+    lastProbedId = id;
+    for (const s of streams) s.send(`event: change\ndata: ${JSON.stringify({ id })}\n\n`);
+  };
+
+  const stopProbeWhenIdle = () => {
+    if (probeTimer && streams.size === 0) {
+      clearInterval(probeTimer);
+      probeTimer = null;
+    }
+  };
+
+  const events: Handler = (req) => {
+    if (!authorized(req)) return withSecurity(new Response("unauthorized\n", { status: 401 }), "no-store");
+    const enc = new TextEncoder();
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let entry: { send: (chunk: string) => void } | null = null;
+    const detach = () => {
+      if (!entry) return;
+      streams.delete(entry);
+      entry = null;
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = null;
+      stopProbeWhenIdle();
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (chunk: string) => {
+          try {
+            controller.enqueue(enc.encode(chunk));
+          } catch {
+            detach(); // client vanished mid-write
+          }
+        };
+        entry = { send };
+        streams.add(entry);
+        send("retry: 3000\n\n");
+        heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
+        if (!probeTimer) probeTimer = setInterval(probe, PROBE_MS);
+        req.signal.addEventListener("abort", detach);
+      },
+      cancel() {
+        detach();
+      },
+    });
+    return withSecurity(
+      new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } }),
+      "no-store",
+    );
+  };
+
   const api: Record<string, { GET?: Handler; POST?: Handler }> = {
     "/api/summary": {
       GET: gate((u) => Response.json(q.summary(db, q.parseDaysOrAll(u.searchParams.get("days"))))),
@@ -483,6 +550,7 @@ export async function createServer(cfg: Config, deps: ServerDeps = {}) {
           "no-store",
         ),
     },
+    "/api/events": { GET: events },
     "/api/login": { POST: login },
     "/api/logout": { POST: logout },
   };

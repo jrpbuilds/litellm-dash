@@ -144,11 +144,26 @@ async function getJson<T>(url: string): Promise<T | null> {
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 function startPolling() {
   if (pollTimer != null) return;
+  // Slow safety net: the live stream below is the primary refresh trigger.
   pollTimer = setInterval(() => {
     if (!document.hidden) void refresh();
-  }, 10_000);
+  }, 60_000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void refresh();
+  });
+  // Live push: the server ticks /api/events when the log changes, so updates
+  // land ~1s after a request instead of on the next poll. Rapid request
+  // bursts coalesce into one debounced refresh; hidden tabs skip the work
+  // (visibilitychange catches up on return). EventSource reconnects itself.
+  let pending = false;
+  const source = new EventSource("/api/events");
+  source.addEventListener("change", () => {
+    if (document.hidden || pending) return;
+    pending = true;
+    setTimeout(() => {
+      pending = false;
+      void refresh();
+    }, 900);
   });
 }
 

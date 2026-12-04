@@ -68,6 +68,15 @@ export function parseDaysOrAll(raw: string | null): DaysOrAll {
 
 export const parseGroup = (raw: string | null): Group => (raw === "provider" ? "provider" : "model");
 
+/** Latest logged row id — or null when the db is missing/unreadable. This is
+ *  the cheap change probe behind the live-update stream: MAX on the rowid
+ *  alias is O(1) regardless of table size. */
+export function latestRequestId(db: UsageDb): number | null {
+  const rows = db.all<{ id: number | null }>("SELECT MAX(id) AS id FROM requests");
+  const id = rows?.[0]?.id;
+  return typeof id === "number" && Number.isFinite(id) ? id : null;
+}
+
 const groupExpr = (group: Group) =>
   group === "provider" ? `COALESCE(NULLIF(provider, ''), 'unknown')` : `COALESCE(model_group, model)`;
 
