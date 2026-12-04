@@ -603,6 +603,16 @@ h1 {
   min-height: 100vh;
   max-width: none;
   padding: 20px;
+  /* soft brand glows behind the card — depth without leaving the palette */
+  background:
+    radial-gradient(560px 320px at 24% 8%, rgba(62, 207, 142, 0.055), transparent 70%),
+    radial-gradient(700px 420px at 86% 94%, rgba(122, 162, 247, 0.05), transparent 70%);
+}
+.loginlogo {
+  margin-bottom: 2px;
+}
+.loginlogo svg {
+  display: block;
 }
 .loginform {
   width: min(340px, 90vw);
@@ -1711,4 +1721,61 @@ tr.rowmain.rowin {
     opacity: 1;
     transform: none;
   }
+}
+
+/* --- finishing polish: view switch, scrollbars, selection, focus ----- */
+
+/* Usage | Models switch: the incoming view rises in. setView re-adds the
+   class after a reflow so it replays on every switch, not on first load. */
+.viewin {
+  animation: viewin 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes viewin {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viewin {
+    animation: none;
+  }
+}
+
+/* Dark, thin scrollbars — the page itself and the inner scrollers alike
+   (Firefox inherits from html; WebKit needs the pseudo-elements). */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: #2e2e35 transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2e2e35;
+  border-radius: 999px;
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d3d46;
+}
+
+::selection {
+  background: rgba(62, 207, 142, 0.28);
+  color: var(--text);
+}
+
+/* Keyboard focus ring for controls without a focus style of their own */
+:where(button, a, [role="option"], .linkbtn):focus-visible {
+  outline: 1px solid var(--ok);
+  outline-offset: 2px;
 }

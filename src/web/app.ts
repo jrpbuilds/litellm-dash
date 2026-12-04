@@ -204,7 +204,37 @@ type RecentRow = {
  * page: green + pulse when live, amber when the log DB is missing, red when
  * the API is unreachable. Class + title kept in sync with the footer text.
  */
+const FAVICON_DOT: Record<string, string> = {
+  live: "#3ecf8e",
+  nodb: "#d9a25f",
+  down: "#f87171",
+};
+
+/** Tab-icon health: repaints the favicon with a status dot matching the
+ *  header dot, so a busy tab strip shows gateway health at a glance. Data
+ *  URIs are CSP-allowed (img-src 'self' data:). */
+function setFavicon(kind: string): void {
+  const dot = FAVICON_DOT[kind];
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+    `<rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1a1f" stroke="#2e2e36" stroke-width="2"/>` +
+    `<rect x="10" y="36" width="12" height="14" rx="3" fill="#52525b"/>` +
+    `<rect x="26" y="26" width="12" height="24" rx="3" fill="#7aa2f7"/>` +
+    `<rect x="42" y="16" width="12" height="34" rx="3" fill="#3ecf8e"/>` +
+    (dot ? `<circle cx="52" cy="13" r="8" fill="${dot}" stroke="#0e0e10" stroke-width="3"/>` : "") +
+    `</svg>`;
+  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.append(link);
+  }
+  link.type = "image/svg+xml";
+  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function setStatus(kind: "live" | "nodb" | "down"): void {
+  setFavicon(kind);
   const dot = $("statusdot");
   dot.className = `statusdot ${kind}`;
   dot.title =
@@ -1271,8 +1301,17 @@ function setView(view: "usage" | "models") {
   });
   const usage = $<HTMLElement>("usageview");
   const models = $<HTMLElement>("modelsview");
-  if (usage) usage.hidden = view !== "usage";
-  if (models) models.hidden = view !== "models";
+  const reveal = (el: HTMLElement | null) => {
+    if (!el) return;
+    el.hidden = false;
+    el.classList.remove("viewin");
+    void el.offsetWidth; // reflow so the entrance animation replays
+    el.classList.add("viewin");
+  };
+  if (view === "usage") reveal(usage);
+  else if (usage) usage.hidden = true;
+  if (view === "models") reveal(models);
+  else if (models) models.hidden = true;
   // the models page is all-time — no date filter there
   const periods = $<HTMLElement>("periods");
   const alltime = $<HTMLElement>("alltime");
