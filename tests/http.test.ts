@@ -568,3 +568,46 @@ describe("session secret", () => {
     b.stop();
   });
 });
+
+describe("static brand assets", () => {
+  let srv: Awaited<ReturnType<typeof startServer>>;
+  beforeAll(async () => (srv = await startServer(testConfig(), { db: data.db })));
+  afterAll(() => srv.stop());
+
+  test("favicon, touch icon, og image and manifest are public", async () => {
+    const cases: [string, string][] = [
+      ["/favicon.svg", "image/svg+xml"],
+      ["/apple-touch-icon.png", "image/png"],
+      ["/og.png", "image/png"],
+      ["/site.webmanifest", "application/manifest+json"],
+    ];
+    for (const [path, type] of cases) {
+      const res = await srv.get(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain(type);
+      expect(res.headers.get("cache-control")).toContain("max-age");
+      expect((await res.text()).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("legacy /favicon.ico redirects to the svg", async () => {
+    const res = await srv.get("/favicon.ico");
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe("/favicon.svg");
+  });
+
+  test("shells link the brand assets and the dashboard carries unfurl tags", async () => {
+    const html = await (await srv.get("/")).text();
+    // the bundler copies <link> assets to hashed chunk paths — match loosely
+    expect(html).toMatch(/rel="icon" href="[^"]*favicon[^"]*\.svg"/);
+    expect(html).toMatch(/rel="manifest" href="[^"]*webmanifest"/);
+    expect(html).toContain('name="theme-color"');
+    expect(html).toContain('property="og:image" content="https://');
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    const login = await (await srv.get("/login")).text();
+    expect(login).toMatch(/rel="icon" href="[^"]*favicon[^"]*\.svg"/);
+    expect(login).toContain("loginlogo");
+    // the unfurl card lives on the dashboard shell only; login needs no og:url
+    expect(login).not.toContain('property="og:');
+  });
+});

@@ -195,6 +195,24 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 /**
+ * Anonymous static brand assets: favicon, home-screen icon, link-unfurl card
+ * and the web manifest. They carry no data and must be reachable signed-out
+ * — browser tabs fetch them before any login, and link unfurlers never have
+ * a session. Files live in src/web/assets/ (see scripts/brand-assets.py for
+ * the raster ones) and rsync to the deploy dir with the rest of the source.
+ */
+const STATIC_ASSETS: Record<
+  string,
+  { file: string; type: string; cache: "static" | "manifest" }
+> = {
+  "/favicon.svg": { file: "favicon.svg", type: "image/svg+xml", cache: "static" },
+  "/apple-touch-icon.png": { file: "apple-touch-icon.png", type: "image/png", cache: "static" },
+  "/og.png": { file: "og.png", type: "image/png", cache: "static" },
+  "/site.webmanifest": { file: "site.webmanifest", type: "application/manifest+json", cache: "manifest" },
+};
+const ASSET_DIR = import.meta.dir + "/web/assets/";
+
+/**
  * Security headers on every response this file builds. API responses are also
  * uncacheable so a shared proxy cannot store usage, client IPs, or errors.
  * The HTML shells are Bun bundles, which cannot take extra headers, so they
@@ -210,10 +228,12 @@ function refererOrigin(referer: string): string | null {
   }
 }
 
-function withSecurity(res: Response, cache: "no-store" | "shell"): Response {
+function withSecurity(res: Response, cache: "no-store" | "shell" | "static" | "manifest"): Response {
   const headers = new Headers(res.headers);
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
   if (cache === "no-store") headers.set("Cache-Control", "no-store");
+  else if (cache === "static") headers.set("Cache-Control", "public, max-age=604800");
+  else if (cache === "manifest") headers.set("Cache-Control", "public, max-age=3600");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
@@ -425,7 +445,19 @@ export async function createServer(cfg: Config, deps: ServerDeps = {}) {
     // redirects between them. Everything sensitive is behind /api/*.
     routes: { "/": dashboardPage, "/login": loginPage, ...api },
     fetch(req: Request): Response {
-      const route = api[new URL(req.url).pathname];
+      const path = new URL(req.url).pathname;
+      if (path === "/favicon.ico") {
+        // legacy default-path probe; the <link rel=icon> covers modern browsers
+        return withSecurity(new Response(null, { status: 301, headers: { Location: "/favicon.svg" } }), "static");
+      }
+      const asset = STATIC_ASSETS[path];
+      if (asset) {
+        return withSecurity(
+          new Response(Bun.file(ASSET_DIR + asset.file), { headers: { "Content-Type": asset.type } }),
+          asset.cache,
+        );
+      }
+      const route = api[path];
       if (route) {
         return withSecurity(
           new Response("method not allowed\n", {

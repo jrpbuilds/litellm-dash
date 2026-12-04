@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Gateway Usage mark: rounded tile + three ascending usage bars.
+       Colors mirror styles.css: card #1a1a1f, border #2e2e36, muted #52525b,
+       series blue #7aa2f7, hero green #3ecf8e. -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1a1f" stroke="#2e2e36" stroke-width="2"/>
+  <rect x="10" y="36" width="12" height="14" rx="3" fill="#52525b"/>
+  <rect x="26" y="26" width="12" height="24" rx="3" fill="#7aa2f7"/>
+  <rect x="42" y="16" width="12" height="34" rx="3" fill="#3ecf8e"/>
+</svg>

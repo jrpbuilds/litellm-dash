@@ -1,0 +1,13 @@
+{
+  "name": "LiteLLM Dash",
+  "short_name": "Dash",
+  "description": "Usage dashboard for a LiteLLM proxy",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e0e10",
+  "theme_color": "#0e0e10",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -4,6 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
+    <meta name="description" content="Sign in to the LiteLLM usage dashboard." />
+    <meta name="theme-color" content="#0e0e10" />
+    <meta name="color-scheme" content="dark" />
+    <!-- Relative paths: Bun's HTML bundler resolves <link> hrefs at build
+         time (see the matching comment in index.html). -->
+    <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
+    <link rel="manifest" href="./assets/site.webmanifest" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'" />
     <meta name="referrer" content="no-referrer" />
     <title>Sign in · Gateway Usage</title>
@@ -13,6 +21,9 @@
     <!-- Works without JS: the form posts natively and the 303 response sets the cookie. -->
     <main class="page loginpage" id="loginview">
       <form class="card loginform" id="loginform" method="post" action="/api/login">
+        <div class="loginlogo" aria-hidden="true">
+          <svg width="44" height="44" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1a1f" stroke="#2e2e36" stroke-width="2"/><rect x="10" y="36" width="12" height="14" rx="3" fill="#52525b"/><rect x="26" y="26" width="12" height="24" rx="3" fill="#7aa2f7"/><rect x="42" y="16" width="12" height="34" rx="3" fill="#3ecf8e"/></svg>
+        </div>
         <h1>Gateway Usage</h1>
         <p class="pagesub">Sign in to see your LiteLLM usage.</p>
         <input name="username" placeholder="Username" autocomplete="username" required />
