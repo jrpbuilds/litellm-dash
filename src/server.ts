@@ -84,14 +84,30 @@ function suffixName(upstream: string | null): string | null {
   return i >= 0 ? upstream.slice(i + 1) : upstream;
 }
 
-/** Folds advertised variant models into their parent class card. A variant
- *  is a catalog name that (a) never logged as its own model_group and (b)
- *  appears as the upstream suffix of exactly one other group's rows — e.g.
- *  glm-5.3-flash-uncensored traffic logs under glm-5.3-flash with upstream
- *  openai/glm-5.3-flash-uncensored. The parent card gains the variant's
- *  catalog facts and its traffic share; the standalone card disappears.
- *  Variants with their own group rows, or never-called ones (no rows to
- *  detect them by), stay standalone. */
+/** Suffixes that mark a deployment FLAVOR of the same underlying model —
+ *  these aliases fold into their parent card — as opposed to a distinct
+ *  model generation. Generation words (flash, mini, pro, turbo, thinking,
+ *  ...) are deliberately absent: glm-5.3-flash must stay its own card next
+ *  to glm-5.3. Built-in, so other gateways group automatically without
+ *  configuring anything. */
+const FLAVOR_SUFFIXES = new Set(["uncensored", "ablated", "nsfw", "safe", "vibe", "free"]);
+
+/** Folds variant models into their parent class card. Three signals, most
+ *  to least direct:
+ *  1. Alias evidence — the variant never logs its own model_group and its
+ *     name appears as the upstream suffix of exactly one other group's rows
+ *     (e.g. glm-5.3-flash traffic routed to openai/glm-5.3-flash-uncensored).
+ *     Stats come from those parent-group rows.
+ *  2. Same upstream — the variant logs its own group but its upstream-suffix
+ *     set overlaps an advertised prefix-parent's (glm-5.3-vibe and glm-5.3
+ *     both served by zai-glm-5-3): one model, two pipelines. A suffixed name
+ *     with a DIFFERENT upstream (glm-5.3-flash) stays standalone.
+ *  3. Flavor vocabulary — a called, advertised `<parent>-<flavor>` alias
+ *     folds even when upstream names differ per provider.
+ *  Signals 2/3 require the variant to have logged traffic (never-called
+ *  models stay visible with zero stats) and the parent to be advertised.
+ *  The parent card gains the variant's catalog facts and stats strip; the
+ *  standalone card disappears. */
 function foldVariants(
   models: ModelCard[],
   catalog: ModelInfo[],
@@ -100,22 +116,58 @@ function foldVariants(
   upsRecent: q.UpstreamUsage[] | null,
 ): void {
   const catalogByName = new Map(catalog.map((m) => [m.name, m]));
-  const parentOf = new Map<string, string | null>();
+  const claims = new Map<string, { parent: string; ownRows: boolean }>();
+
+  // (1) upstream-suffix evidence
   for (const row of ups) {
     const variant = suffixName(row.upstreamModel);
     if (!variant || variant === row.group) continue;
     if (usage.has(variant) || !catalogByName.has(variant)) continue;
-    const prev = parentOf.get(variant);
-    parentOf.set(variant, prev === undefined ? row.group : prev === row.group ? prev : null);
+    const prev = claims.get(variant);
+    if (!prev) claims.set(variant, { parent: row.group, ownRows: false });
+    else if (prev.parent !== row.group) claims.delete(variant); // ambiguous → standalone
   }
+
+  // Upstream-suffix set per logged group, for the sibling rule.
+  const suffixes = new Map<string, Set<string>>();
+  for (const r of ups) {
+    const s = suffixName(r.upstreamModel);
+    if (!s) continue;
+    let set = suffixes.get(r.group);
+    if (!set) suffixes.set(r.group, (set = new Set()));
+    set.add(s);
+  }
+
+  // (2) same-upstream sibling, (3) flavor vocabulary
+  for (const [name, u] of usage) {
+    if (u.requests <= 0 || claims.has(name) || !catalogByName.has(name)) continue;
+    // advertised parents whose name is a dash-boundary prefix, most specific first
+    const candidates = catalog
+      .filter((c) => c.name !== name && name.startsWith(c.name + "-"))
+      .sort((a, b) => b.name.length - a.name.length);
+    if (!candidates.length) continue;
+    const own = suffixes.get(name);
+    let parent = own ? (candidates.find((c) => [...(suffixes.get(c.name) ?? [])].some((s) => own.has(s)))?.name ?? null) : null;
+    if (!parent) {
+      const flavor = name.slice(name.lastIndexOf("-") + 1).toLowerCase();
+      if (FLAVOR_SUFFIXES.has(flavor)) parent = candidates[0].name;
+    }
+    if (parent) claims.set(name, { parent, ownRows: true });
+  }
+
+  // Apply: the parent card gains the variant strip; the standalone card leaves.
   const speedRows = upsRecent ?? ups;
-  for (const [variant, group] of parentOf) {
-    if (!group) continue;
-    const card = models.find((m) => m.name === group);
+  for (const [variant, claim] of claims) {
+    const card = models.find((m) => m.name === claim.parent);
     const catalogEntry = catalogByName.get(variant);
     if (!card || !catalogEntry) continue;
-    const rows = ups.filter((r) => r.group === group && suffixName(r.upstreamModel) === variant);
-    const speedRowsFor = speedRows.filter((r) => r.group === group && suffixName(r.upstreamModel) === variant);
+    const rows = claim.ownRows
+      ? ups.filter((r) => r.group === variant)
+      : ups.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
+    if (!rows.length) continue;
+    const speedRowsFor = claim.ownRows
+      ? speedRows.filter((r) => r.group === variant)
+      : speedRows.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
     const sum = (pick: (r: q.UpstreamUsage) => number) => rows.reduce((s, r) => s + pick(r), 0);
     const outTok = speedRowsFor.reduce((s, r) => s + r.outTokens, 0);
     const outMs = speedRowsFor.reduce((s, r) => s + r.outMs, 0);
@@ -129,10 +181,8 @@ function foldVariants(
       outputTokPerSec: outMs > 0 ? (outTok / outMs) * 1000 : null,
     };
     card.variants = [...(card.variants ?? []), variantCard].sort((a, b) => a.name.localeCompare(b.name));
-    models.splice(
-      models.findIndex((m) => m.name === variant),
-      1,
-    );
+    const idx = models.findIndex((m) => m.name === variant);
+    if (idx >= 0) models.splice(idx, 1);
   }
 }
 

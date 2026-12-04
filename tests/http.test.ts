@@ -237,17 +237,24 @@ describe("models endpoint", () => {
     }
   });
 
-  test("a variant that logs under its own name stays standalone", async () => {
+  test("a flavor alias that logs under its own name folds into its parent with its own stats", async () => {
+    // glm-5.3-vibe treatment: the alias is requested directly (own group
+    // rows) but is a deployment flavor of the parent — the parent card keeps
+    // its own totals and gains a variant strip with the flavor's stats.
     const db = tempUsageDb();
     db.seed(
-      { ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash" },
-      { ts: iso(Date.now()), model: "flash-uncensored", provider: "routeway", upstream_model: "openai/flash-uncensored" },
+      { ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash", prompt_tokens: 5, completion_tokens: 5 },
+      { ts: iso(Date.now()), model: "flash-uncensored", provider: "routeway", upstream_model: "openai/flash-uncensored", prompt_tokens: 5, completion_tokens: 9 },
+      { ts: iso(Date.now()), model: "flash-uncensored", provider: "routeway", upstream_model: "openai/flash-uncensored", prompt_tokens: 5, completion_tokens: 9 },
     );
     const advertised = [
       { model_name: "flash", litellm_params: { model: "zai/flash" } },
       {
         model_name: "flash-uncensored",
         litellm_params: { model: "openai/flash-uncensored", api_base: "https://api.routeway.ai/v1" },
+        model_info: { max_model_len: 262_144 },
+        input_cost_per_token: 3.5e-7,
+        output_cost_per_token: 1.4e-6,
       },
     ];
     const srv = await startServer(testConfig(), {
@@ -256,7 +263,96 @@ describe("models endpoint", () => {
     });
     try {
       const body = await (await srv.get("/api/models?days=7")).json();
-      expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash", "flash-uncensored"]);
+      expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash"]);
+      const flash = body.models[0];
+      // parent card keeps ONLY its own traffic; the flavor rides below it
+      expect(flash.requests).toBe(1);
+      expect(flash.tokens).toBe(10);
+      expect(flash.split).toBeUndefined(); // single-provider traffic, no bar
+      expect(flash.variants).toHaveLength(1);
+      expect(flash.variants[0]).toMatchObject({
+        name: "flash-uncensored",
+        provider: "routeway",
+        requests: 2,
+        tokens: 28,
+        contextWindow: 262_144,
+        inputCost: 3.5e-7,
+      });
+    } finally {
+      srv.stop();
+      db.cleanup();
+    }
+  });
+
+  test("a suffixed alias with its own upstream stays standalone", async () => {
+    // generation-style suffixes (mini/flash/pro...) are different models:
+    // same-upstream evidence is absent and the suffix is not a flavor word.
+    const db = tempUsageDb();
+    db.seed(
+      { ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash", prompt_tokens: 5, completion_tokens: 5 },
+      { ts: iso(Date.now()), model: "flash-mini", provider: "zai-coding", upstream_model: "zai/flash-mini", prompt_tokens: 4, completion_tokens: 4 },
+    );
+    const advertised = [
+      { model_name: "flash", litellm_params: { model: "zai/flash" } },
+      { model_name: "flash-mini", litellm_params: { model: "zai/flash-mini" } },
+    ];
+    const srv = await startServer(testConfig(), {
+      db: db.db,
+      modelInfo: stubModelInfo({ configured: true, models: parseModels(advertised) }),
+    });
+    try {
+      const body = await (await srv.get("/api/models?days=7")).json();
+      expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash", "flash-mini"]);
+      expect(body.models[0].variants).toBeUndefined();
+      expect(body.models[1].requests).toBe(1);
+    } finally {
+      srv.stop();
+      db.cleanup();
+    }
+  });
+
+  test("a same-upstream alias folds even without a flavor suffix", async () => {
+    // the glm-5.3-vibe shape: own alias, but the SAME upstream model as the
+    // parent — one model behind two pipelines folds on upstream identity.
+    const db = tempUsageDb();
+    db.seed(
+      { ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash", prompt_tokens: 5, completion_tokens: 5 },
+      { ts: iso(Date.now()), model: "flash-edge", provider: "mistral", upstream_model: "mistral/flash", prompt_tokens: 6, completion_tokens: 7 },
+    );
+    const advertised = [
+      { model_name: "flash", litellm_params: { model: "zai/flash" } },
+      { model_name: "flash-edge", litellm_params: { model: "mistral/flash" } },
+    ];
+    const srv = await startServer(testConfig(), {
+      db: db.db,
+      modelInfo: stubModelInfo({ configured: true, models: parseModels(advertised) }),
+    });
+    try {
+      const body = await (await srv.get("/api/models?days=7")).json();
+      expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash"]);
+      expect(body.models[0].variants).toHaveLength(1);
+      expect(body.models[0].variants[0]).toMatchObject({ name: "flash-edge", provider: "mistral", requests: 1, tokens: 13 });
+    } finally {
+      srv.stop();
+      db.cleanup();
+    }
+  });
+
+  test("a never-called flavor alias stays standalone with zero stats", async () => {
+    // no rows → no evidence it is used; hiding catalog entries would be wrong
+    const db = tempUsageDb();
+    db.seed({ ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash", prompt_tokens: 5, completion_tokens: 5 });
+    const advertised = [
+      { model_name: "flash", litellm_params: { model: "zai/flash" } },
+      { model_name: "flash-vibe", litellm_params: { model: "openai/flash" } },
+    ];
+    const srv = await startServer(testConfig(), {
+      db: db.db,
+      modelInfo: stubModelInfo({ configured: true, models: parseModels(advertised) }),
+    });
+    try {
+      const body = await (await srv.get("/api/models?days=7")).json();
+      expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash", "flash-vibe"]);
       expect(body.models[0].variants).toBeUndefined();
     } finally {
       srv.stop();
