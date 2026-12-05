@@ -262,9 +262,12 @@ function setStatus(kind: "live" | "nodb" | "down"): void {
 
 // ------------------------------------------------------------- stat cards
 
+/** Grouped full numbers for the stat cards ("117,423", "139,932,415") — the
+ *  odometer reads best with every digit visible and rolling. */
+const statFmt = (n: number): string => Math.round(n).toLocaleString("en-US");
 const STAT_DEFS = [
-  { label: "Total tokens", pick: (s: Summary) => s.tokens, fmt: fmtTokens },
-  { label: "Requests", pick: (s: Summary) => s.requests, fmt: (n: number) => String(Math.round(n)) },
+  { label: "Total tokens", pick: (s: Summary) => s.tokens, fmt: statFmt },
+  { label: "Requests", pick: (s: Summary) => s.requests, fmt: statFmt },
 ] as const;
 /** Formatted value the odometer DOM currently shows, per card. */
 const odoStr: (string | null)[] = [null, null];
