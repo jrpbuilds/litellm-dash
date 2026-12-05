@@ -87,8 +87,8 @@ function suffixName(upstream: string | null): string | null {
 /** Suffixes that mark a deployment FLAVOR of the same underlying model —
  *  these aliases fold into their parent card — as opposed to a distinct
  *  model generation. Generation words (flash, mini, pro, turbo, thinking,
- *  ...) are deliberately absent: glm-5.3-flash must stay its own card next
- *  to glm-5.3. Built-in, so other gateways group automatically without
+ *  ...) are deliberately absent: `x-flash` must stay its own card next to
+ *  `x`. Built-in, so other gateways group automatically without
  *  configuring anything. */
 const FLAVOR_SUFFIXES = new Set(["uncensored", "ablated", "nsfw", "safe", "vibe", "free"]);
 
@@ -103,10 +103,10 @@ type VariantClaim = { parent: string; ownRows: boolean; sameUpstream: boolean };
  *  to least direct:
  *  1. Alias evidence — the variant never logs its own model_group and its
  *     name appears as the upstream suffix of exactly one other group's rows
- *     (e.g. glm-5.3-flash traffic routed to openai/glm-5.3-flash-uncensored).
+ *     (e.g. `flash` traffic routed to openai/flash-uncensored).
  *  2. Same upstream — the variant logs its own group but its upstream-suffix
- *     set overlaps an advertised prefix-parent's (glm-5.3-vibe and glm-5.3
- *     are both served by zai-glm-5-3): one model, two pipelines.
+ *     set overlaps an advertised prefix-parent's (`x-vibe` and `x` are both
+ *     served by the same upstream model): one model, two pipelines.
  *  3. Flavor vocabulary — a called, advertised `<parent>-<flavor>` alias
  *     whose suffix is a known deployment-flavor word.
  *  Signals 2/3 require the variant to have logged traffic (never-called

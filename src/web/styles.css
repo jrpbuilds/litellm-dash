@@ -832,7 +832,7 @@ tbody tr:hover {
   flex-direction: column;
   gap: 10px;
 }
-/* Family section header (GLM / Mistral / …) — slim muted caps row. */
+/* Family section header (Qwen / Llama / …) — slim muted caps row. */
 .famhead {
   display: flex;
   align-items: baseline;

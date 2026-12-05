@@ -490,6 +490,29 @@ describe("model info fetcher", () => {
     expect(parseProviderSpec("")).toEqual([]);
   });
 
+  test("image-generation models without proxy pricing get explicit zeros", async () => {
+    const fetchImpl: FetchLike = async (input) => {
+      if (String(input).endsWith("/v1/models")) {
+        return Response.json({
+          data: [
+            { id: "seedream-v5-pro", mode: "image_generation" },
+            { id: "chat-model", mode: "chat" },
+          ],
+        });
+      }
+      return Response.json({ data: [] });
+    };
+    const cfg = testConfig({ proxyUrl: "https://litellm.example/v1", proxyToken: "master" });
+    const ok = await makeModelInfoFetcher(cfg, fetchImpl)();
+    // image modes bill per image: zeros instead of an en dash; chat stays null
+    expect(ok.models.find((m) => m.name === "seedream-v5-pro")).toMatchObject({
+      mode: "image_generation",
+      inputCost: 0,
+      outputCost: 0,
+    });
+    expect(ok.models.find((m) => m.name === "chat-model")).toMatchObject({ mode: "chat", inputCost: null, outputCost: null });
+  });
+
   test("parses the public /v1/models list without treating owned_by as the provider", () => {
     const models = parseModels({
       data: [

@@ -7,14 +7,14 @@
 import type { Config } from "./config";
 
 export interface ModelInfo {
-  /** Public model alias clients request, e.g. "glm-5.3-flash". */
+  /** Public model alias clients request, e.g. "my-model-flash". */
   name: string;
-  /** Serving providers, config order (primary first) — e.g. ["zai-coding",
-   *  "opencode-go"] for an alias with two deployments. Derived from each
-   *  deployment's api_base host / provider prefix, NOT the wire-protocol
-   *  prefix alone: "openai/x" pointed at routeway shows "routeway". */
+  /** Serving providers, config order (primary first). Derived from each
+   *  deployment's api_base host / provider prefix / LITELLM_DASH_PROVIDERS,
+   *  NOT the wire-protocol prefix alone: "openai/x" pointed at a branded
+   *  gateway shows that gateway's brand. */
   providers: string[];
-  /** Full litellm model string of the first deployment, e.g. "zai/glm-5.3". */
+  /** Full litellm model string of the first deployment, e.g. "zai/my-model". */
   upstream: string | null;
   contextWindow: number | null;
   maxOutput: number | null;
@@ -117,8 +117,8 @@ function deploymentProvider(m: RawModel, providers: [string, string][]): string 
 
 /**
  * Parses either a LiteLLM `/model/info` payload or an OpenAI `/v1/models`
- * list into the dashboard's model shape. `owned_by` is ignored: this gateway
- * labels every alias "openai", including ones that are not.
+ * list into the dashboard's model shape. `owned_by` is ignored: gateways
+ * commonly label every alias "openai", including ones that are not.
  */
 function modelList(raw: unknown): unknown[] | null {
   if (Array.isArray(raw)) return raw;
@@ -281,18 +281,14 @@ export function makeModelInfoFetcher(cfg: Config, fetchImpl: FetchLike = fetch):
         models.push(mergeModel(byName.get(m.name), m));
       }
       for (const m of detailed) if (!seen.has(m.name)) models.push(m);
-      // Image-generation models often have no token pricing from the proxy
-      // (they bill per image, not per token). Inject explicit zero rates so
-      // the dashboard shows $0.00 instead of an en dash.
-      const IMAGE_MODEL_PRICING: Record<string, { inputCost: number; outputCost: number }> = {
-        seedream_v5_pro: { inputCost: 0, outputCost: 0 },
-      };
+      // Image-generation models bill per image, not per token, and custom
+      // providers rarely carry token pricing in the cost map. When the proxy
+      // exposes none, inject explicit zeros so the card shows $0.00 instead
+      // of an en dash.
       for (const m of models) {
-        const key = m.name.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
-        const pricing = IMAGE_MODEL_PRICING[key];
-        if (pricing && m.inputCost == null && m.outputCost == null) {
-          m.inputCost = pricing.inputCost;
-          m.outputCost = pricing.outputCost;
+        if (m.mode === "image_generation" && m.inputCost == null && m.outputCost == null) {
+          m.inputCost = 0;
+          m.outputCost = 0;
         }
       }
       return { configured: true, models };

@@ -291,8 +291,8 @@ function splitList(v: unknown): string[] {
 
 /** Per-upstream slice of one model group's usage — who actually served what
  *  under a model_name. Feeds the models page's provider split bar and the
- *  variant rows (e.g. glm-5.3-flash-uncensored traffic logs under the
- *  glm-5.3-flash group with its own upstream). Failed probes can carry a
+ *  variant rows (e.g. `model-flash-uncensored` traffic logs under the
+ *  `model-flash` group with its own upstream). Failed probes can carry a
  *  NULL upstream/provider; their counts stay in the group totals. */
 export interface UpstreamUsage {
   group: string;
