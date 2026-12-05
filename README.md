@@ -88,7 +88,7 @@ bun run test:callback   # Python callback tests
 bun run typecheck
 ```
 
-The favicon, home-screen icon and link-unfurl card live in [`src/web/assets/`](src/web/assets); regenerate the raster ones with [`scripts/brand-assets.py`](scripts/brand-assets.py) after changing the palette (the unfurl artwork source is committed under `scripts/brand/`). The absolute `og:url` / `og:image` values in the HTML shells point at the public origin — update them if the deployment moves.
+The favicon, home-screen icon and link-unfurl card live in [`src/web/assets/`](src/web/assets); regenerate the raster ones with [`scripts/brand-assets.py`](scripts/brand-assets.py) after changing the palette (the unfurl artwork source is committed under `scripts/brand/`). The link-unfurl tags in the HTML shells point at this GitHub project — nothing in the tree is tied to a deployment origin.
 
 [`scripts/dev.sh`](scripts/dev.sh) copies the usage DB from a remote LiteLLM host over SSH and starts the dev server against it. [`scripts/deploy.sh`](scripts/deploy.sh) syncs the repo to a deploy directory, restarts its systemd user unit and smoke-tests the endpoints. Both are configured through env vars documented at the top of each script.
 

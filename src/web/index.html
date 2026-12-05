@@ -13,20 +13,21 @@
     <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./assets/site.webmanifest" />
-    <!-- Link-unfurl card (Slack/Discord/iMessage). og:url and og:image must be
-         absolute; they point at the public origin — update both if it moves. -->
+    <!-- Link-unfurl card (Slack/Discord/iMessage). og tags must be absolute;
+         they point at the GitHub project so no deployment origin is baked in.
+         og:image is the committed 1200x630 unfurl art, served by raw.githubusercontent. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="LiteLLM Dash" />
     <meta property="og:title" content="LiteLLM Dash — Gateway Usage" />
     <meta property="og:description" content="Tokens, latency and provider routing through your LiteLLM proxy." />
-    <meta property="og:url" content="https://gateway.barkleyassistant.dev/" />
-    <meta property="og:image" content="https://gateway.barkleyassistant.dev/og.png" />
+    <meta property="og:url" content="https://github.com/jrpbuilds/litellm-dash" />
+    <meta property="og:image" content="https://raw.githubusercontent.com/jrpbuilds/litellm-dash/main/src/web/assets/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="LiteLLM Dash — Gateway Usage" />
     <meta name="twitter:description" content="Tokens, latency and provider routing through your LiteLLM proxy." />
-    <meta name="twitter:image" content="https://gateway.barkleyassistant.dev/og.png" />
+    <meta name="twitter:image" content="https://raw.githubusercontent.com/jrpbuilds/litellm-dash/main/src/web/assets/og.png" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'" />
     <meta name="referrer" content="no-referrer" />
     <title>Gateway Usage · LiteLLM Dash</title>
