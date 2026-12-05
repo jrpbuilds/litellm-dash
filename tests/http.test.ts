@@ -464,8 +464,13 @@ describe("model info fetcher", () => {
     const www = { data: [{ model_name: "chat", litellm_params: { model: "openai/x", api_base: "https://www.example.host/v1" } }] };
     expect(parseModels(www)[0]?.providers).toEqual(["example.host"]);
     // known brand hosts still win over the bare hostname
-    const branded = { data: [{ model_name: "v", litellm_params: { model: "openai/v", api_base: "https://api.routeway.ai/v1" } }] };
-    expect(parseModels(branded)[0]?.providers).toEqual(["routeway"]);
+    const branded = {
+      data: [
+        { model_name: "v", litellm_params: { model: "openai/v", api_base: "https://api.routeway.ai/v1" } },
+        { model_name: "w", litellm_params: { model: "openai/w", api_base: "http://vibe-native:8080/v1" } },
+      ],
+    };
+    expect(parseModels(branded).map((m) => m.providers)).toEqual([["routeway"], ["mistral-vibe"]]);
     // without a parsable api_base: known prefix brand, raw wire prefix, prefix fallback
     const native = {
       data: [
