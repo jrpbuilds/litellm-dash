@@ -53,25 +53,31 @@ function nameHash(name: string, mod: number): number {
 
 /** Brand/palette-pinned providers. Charts use the exact hex (same shades as
  * the model palette); chips keep the shared tonal recipe, pinned to the same
- * hue via PROVIDER_HUE_PINNED so their look is identical to every other chip. */
+ * hue via PROVIDER_HUE_PINNED so their look is identical to every other chip.
+ * Hexes follow each provider's actual brand where one exists — lightened when
+ * the brand color is too dark for the dark theme (zai #3273C0 → #7fb8ff).
+ * Providers with no published color (opencode, agnes, routeway — monochrome
+ * marks all) carry a chosen hue purely so every series stays distinct. */
 const PROVIDER_COLOR_PINNED: Record<string, string> = {
   cloudflare: "#f6821f", // Cloudflare brand orange
-  "zai-coding": "#7fb8ff", // model-palette blue
-  "opencode-go": "#3ecf8e", // model-palette green (Cursor hero)
-  routeway: "#f87171", // provider red (distinct from zai blue / agnes purple)
-  "agnes-ai": "#a855f7", // Agnes AI purple
-  mistral: "#fa500f", // Mistral brand orange-red
-  "mistral-vibe": "#fbbf24", // Vibe ACP bridge lane (amber — mistral family, distinct from API orange-red)
+  "zai-coding": "#7fb8ff", // Zhipu/Z.ai brand blue #3273C0, lightened for the dark theme
+  "opencode-go": "#f472b6", // brand mark is monochrome ink; pink keeps the series distinct
+  routeway: "#f87171", // no published brand color; red keeps the series distinct
+  "agnes-ai": "#a855f7", // brand mark is monochrome; purple keeps the series distinct
+  mistral: "#fa500f", // Mistral brand primary — the logo ramp's deep orange
+  "mistral-vibe": "#ffaf00", // same ramp's dark-yellow step: the vibe lane of the mistral family
+  wiro: "#33f2bc", // Wiro brand mint (published in their own platform docs)
 };
 /** Hues for pinned providers — chips and the detail-card --h var. */
 const PROVIDER_HUE_PINNED: Record<string, number> = {
   cloudflare: 28,
-  "zai-coding": 213, // hue of #7fb8ff
-  "opencode-go": 153, // hue of #3ecf8e
+  "zai-coding": 213, // hue of #7fb8ff (Zhipu blue)
+  "opencode-go": 330, // hue of #f472b6 pink
   routeway: 0, // hue of #f87171 red
   "agnes-ai": 270, // hue of #a855f7 purple
-  mistral: 12, // hue of #fa500f
-  "mistral-vibe": 43, // hue of #fbbf24 amber
+  mistral: 17, // hue of #fa500f deep orange
+  "mistral-vibe": 41, // hue of #ffaf00 gold
+  wiro: 163, // hue of #33f2bc mint
 };
 const providerHue = (name: string): number => PROVIDER_HUE_PINNED[name] ?? nameHash(name, 360);
 
@@ -841,7 +847,7 @@ type ModelEntry = {
   retired: boolean;
   /** Per-provider request split; set only when traffic spans 2+ providers. */
   split?: ProviderSplit[];
-  /** Advertised variants (e.g. glm-5.3-flash-uncensored) whose traffic logs
+  /** Advertised variants (e.g. `model-flash-uncensored`) whose traffic logs
    *  under this model's group, folded in so totals stay graph-consistent. */
   variants?: VariantEntry[];
 };
@@ -1056,8 +1062,10 @@ const CAP_ICONS: [boolean, string, string][] = [
 ];
 
 /** Family grouping: model cards cluster under a family header derived from
- *  the leading slug of the name (glm-5.3 + glm-5.4 → GLM). Prefix rule, not
- *  a per-model map — new families (grok-*, seedream-*) group automatically.
+ *  the leading slug of the name (glm-5.4 + glm-5.3 → GLM). Prefix rule, not
+ *  a per-model map — new families (deepseek-*, qwen-*) group automatically;
+ *  FAMILY_LABEL below only prettifies well-known slugs, everything else
+ *  capitalizes.
  *  House rule (user, 2026-11-23): model families are ALWAYS grouped together
  *  on this page; keep alphabetical order WITHIN a family. */
 const FAMILY_LABEL: Record<string, string> = {
@@ -1071,16 +1079,16 @@ function familyOf(name: string): string {
   return FAMILY_LABEL[slug] ?? slug.charAt(0).toUpperCase() + slug.slice(1);
 }
 
-/** First version-like run in a name as a comparable list: "glm-5.4" ->
- *  [5,4], "glm-5.3-flash" -> [5,3]. Names without digits sort oldest. */
+/** First version-like run in a name as a comparable list: "x-5.4" ->
+ *  [5,4], "x-5.3-flash" -> [5,3]. Names without digits sort oldest. */
 function versionOf(name: string): number[] {
   const m = name.match(/\d+(?:\.\d+)*/);
   return m ? m[0].split(".").map(Number) : [];
 }
 
 /** Newest-first within a family (user, 2026-11-23): higher version wins
- *  ("glm-5.4" above "glm-5.3"); at equal version the bare model precedes
- *  its variants ("glm-5.3" above "glm-5.3-flash"), then alphabetical. */
+ *  ("x-5.4" above "x-5.3"); at equal version the bare model precedes
+ *  its variants ("x-5.3" above "x-5.3-flash"), then alphabetical. */
 function newerFirst(a: string, b: string): number {
   const va = versionOf(a);
   const vb = versionOf(b);
