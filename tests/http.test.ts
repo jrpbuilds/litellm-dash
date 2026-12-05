@@ -311,9 +311,11 @@ describe("models endpoint", () => {
     }
   });
 
-  test("a same-upstream alias folds even without a flavor suffix", async () => {
+  test("a same-upstream alias merges into its parent fully", async () => {
     // the glm-5.3-vibe shape: own alias, but the SAME upstream model as the
-    // parent — one model behind two pipelines folds on upstream identity.
+    // parent — one model behind two pipelines merges into the parent card:
+    // topline totals combine, the flavor joins the provider split, and no
+    // variant strip remains.
     const db = tempUsageDb();
     db.seed(
       { ts: iso(Date.now()), model: "flash", provider: "zai-coding", upstream_model: "zai/flash", prompt_tokens: 5, completion_tokens: 5 },
@@ -330,8 +332,38 @@ describe("models endpoint", () => {
     try {
       const body = await (await srv.get("/api/models?days=7")).json();
       expect(body.models.map((m: { name: string }) => m.name)).toEqual(["flash"]);
-      expect(body.models[0].variants).toHaveLength(1);
-      expect(body.models[0].variants[0]).toMatchObject({ name: "flash-edge", provider: "mistral", requests: 1, tokens: 13 });
+      const flash = body.models[0];
+      expect(flash.requests).toBe(2);
+      expect(flash.tokens).toBe(23);
+      expect(flash.variants).toBeUndefined();
+      // the flavor's provider joins the parent's split bar (2+ providers)
+      expect(flash.split.map((s: { provider: string }) => s.provider).sort()).toEqual(["mistral", "zai-coding"]);
+    } finally {
+      srv.stop();
+      db.cleanup();
+    }
+  });
+
+  test("the chart merges same-upstream flavors by model but not by provider", async () => {
+    const db = tempUsageDb();
+    db.seed(
+      { ts: iso(Date.now()), model: "glm-5.3", provider: "zai-coding", upstream_model: "zai/glm-5-3", prompt_tokens: 10, completion_tokens: 20 },
+      { ts: iso(Date.now()), model: "glm-5.3-vibe", provider: "mistral-vibe", upstream_model: "openai/glm-5-3", prompt_tokens: 1, completion_tokens: 4 },
+    );
+    const advertised = [
+      { model_name: "glm-5.3", litellm_params: { model: "zai/glm-5-3" } },
+      { model_name: "glm-5.3-vibe", litellm_params: { model: "openai/glm-5-3" } },
+    ];
+    const srv = await startServer(testConfig(), {
+      db: db.db,
+      modelInfo: stubModelInfo({ configured: true, models: parseModels(advertised) }),
+    });
+    try {
+      const model = await (await srv.get("/api/chart?days=7&group=model")).json();
+      expect(model.rows.map((r: { name: string }) => r.name)).toEqual(["glm-5.3"]);
+      expect(model.rows[0]).toMatchObject({ tokens: 35, requests: 2 });
+      const provider = await (await srv.get("/api/chart?days=7&group=provider")).json();
+      expect(provider.rows.map((r: { name: string }) => r.name).sort()).toEqual(["mistral-vibe", "zai-coding"]);
     } finally {
       srv.stop();
       db.cleanup();

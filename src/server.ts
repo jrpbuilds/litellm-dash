@@ -92,31 +92,32 @@ function suffixName(upstream: string | null): string | null {
  *  configuring anything. */
 const FLAVOR_SUFFIXES = new Set(["uncensored", "ablated", "nsfw", "safe", "vibe", "free"]);
 
-/** Folds variant models into their parent class card. Three signals, most
+/** How a detected variant relates to its parent: ownRows = it logs under its
+ *  own alias; sameUpstream = its upstream model matches the parent's (signal
+ *  2) — the same model behind two pipelines, merged fully rather than shown
+ *  as a separate variant line. */
+type VariantClaim = { parent: string; ownRows: boolean; sameUpstream: boolean };
+
+/** Detects variant models and how they relate to their parent class — shared
+ *  by the models page and the chart's model-group merge. Three signals, most
  *  to least direct:
  *  1. Alias evidence — the variant never logs its own model_group and its
  *     name appears as the upstream suffix of exactly one other group's rows
  *     (e.g. glm-5.3-flash traffic routed to openai/glm-5.3-flash-uncensored).
- *     Stats come from those parent-group rows.
  *  2. Same upstream — the variant logs its own group but its upstream-suffix
  *     set overlaps an advertised prefix-parent's (glm-5.3-vibe and glm-5.3
- *     both served by zai-glm-5-3): one model, two pipelines. A suffixed name
- *     with a DIFFERENT upstream (glm-5.3-flash) stays standalone.
+ *     are both served by zai-glm-5-3): one model, two pipelines.
  *  3. Flavor vocabulary — a called, advertised `<parent>-<flavor>` alias
- *     folds even when upstream names differ per provider.
+ *     whose suffix is a known deployment-flavor word.
  *  Signals 2/3 require the variant to have logged traffic (never-called
- *  models stay visible with zero stats) and the parent to be advertised.
- *  The parent card gains the variant's catalog facts and stats strip; the
- *  standalone card disappears. */
-function foldVariants(
-  models: ModelCard[],
+ *  models stay visible with zero stats) and the parent to be advertised. */
+function variantClaims(
   catalog: ModelInfo[],
   usage: Map<string, q.ModelUsage>,
   ups: q.UpstreamUsage[],
-  upsRecent: q.UpstreamUsage[] | null,
-): void {
+): Map<string, VariantClaim> {
   const catalogByName = new Map(catalog.map((m) => [m.name, m]));
-  const claims = new Map<string, { parent: string; ownRows: boolean }>();
+  const claims = new Map<string, VariantClaim>();
 
   // (1) upstream-suffix evidence
   for (const row of ups) {
@@ -124,7 +125,7 @@ function foldVariants(
     if (!variant || variant === row.group) continue;
     if (usage.has(variant) || !catalogByName.has(variant)) continue;
     const prev = claims.get(variant);
-    if (!prev) claims.set(variant, { parent: row.group, ownRows: false });
+    if (!prev) claims.set(variant, { parent: row.group, ownRows: false, sameUpstream: false });
     else if (prev.parent !== row.group) claims.delete(variant); // ambiguous → standalone
   }
 
@@ -148,39 +149,100 @@ function foldVariants(
     if (!candidates.length) continue;
     const own = suffixes.get(name);
     let parent = own ? (candidates.find((c) => [...(suffixes.get(c.name) ?? [])].some((s) => own.has(s)))?.name ?? null) : null;
+    const sameUpstream = parent != null;
     if (!parent) {
       const flavor = name.slice(name.lastIndexOf("-") + 1).toLowerCase();
       if (FLAVOR_SUFFIXES.has(flavor)) parent = candidates[0].name;
     }
-    if (parent) claims.set(name, { parent, ownRows: true });
+    if (parent) claims.set(name, { parent, ownRows: true, sameUpstream });
   }
+  return claims;
+}
 
-  // Apply: the parent card gains the variant strip; the standalone card leaves.
+/** Re-key merged chart rows by bucket+name, summing tokens/requests. */
+function mergeChartRows<R extends { b: string; name: string; tokens: number; requests: number; isImage: boolean }>(
+  rows: R[],
+  merges: Map<string, string>,
+): R[] {
+  if (!merges.size) return rows;
+  const out: R[] = [];
+  const index = new Map<string, R>();
+  for (const r of rows) {
+    const name = merges.get(r.name) ?? r.name;
+    const key = `${r.b}\u0000${name}`;
+    const hit = index.get(key);
+    if (hit) {
+      hit.tokens += r.tokens;
+      hit.requests += r.requests;
+      hit.isImage = hit.isImage || r.isImage;
+    } else {
+      const copy = { ...r, name };
+      index.set(key, copy);
+      out.push(copy);
+    }
+  }
+  return out;
+}
+
+/** Applies the detected variant claims to the model cards. Same-upstream
+ *  flavors (one model, two pipelines) merge INTO the parent — topline
+ *  totals, speed, provider chips and the provider split all combine, and no
+ *  variant strip remains, because the split bar already shows where each
+ *  request was served. Other variants (different upstream weights, or
+ *  vocabulary-only matches) keep the strip treatment: the parent card keeps
+ *  its own totals and gains a compact variant line with the flavor's
+ *  catalog facts and stats. The standalone card disappears either way. */
+function foldVariants(
+  models: ModelCard[],
+  catalog: ModelInfo[],
+  usage: Map<string, q.ModelUsage>,
+  ups: q.UpstreamUsage[],
+  upsRecent: q.UpstreamUsage[] | null,
+): void {
+  const catalogByName = new Map(catalog.map((m) => [m.name, m]));
+  const claims = variantClaims(catalog, usage, ups);
   const speedRows = upsRecent ?? ups;
   for (const [variant, claim] of claims) {
     const card = models.find((m) => m.name === claim.parent);
     const catalogEntry = catalogByName.get(variant);
     if (!card || !catalogEntry) continue;
-    const rows = claim.ownRows
-      ? ups.filter((r) => r.group === variant)
-      : ups.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
-    if (!rows.length) continue;
-    const speedRowsFor = claim.ownRows
-      ? speedRows.filter((r) => r.group === variant)
-      : speedRows.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
-    const sum = (pick: (r: q.UpstreamUsage) => number) => rows.reduce((s, r) => s + pick(r), 0);
-    const outTok = speedRowsFor.reduce((s, r) => s + r.outTokens, 0);
-    const outMs = speedRowsFor.reduce((s, r) => s + r.outMs, 0);
-    const top = [...rows].sort((a, b) => b.requests - a.requests)[0];
-    const variantCard: VariantCard = {
-      ...catalogEntry,
-      provider: top?.provider ?? catalogEntry.providers[0] ?? null,
-      requests: sum((r) => r.requests),
-      tokens: sum((r) => r.tokens),
-      failures: sum((r) => r.failures),
-      outputTokPerSec: outMs > 0 ? (outTok / outMs) * 1000 : null,
-    };
-    card.variants = [...(card.variants ?? []), variantCard].sort((a, b) => a.name.localeCompare(b.name));
+    if (claim.ownRows && claim.sameUpstream) {
+      const vu = usage.get(variant) ?? NO_USAGE;
+      if (!vu.requests) continue;
+      card.requests += vu.requests;
+      card.tokens += vu.tokens;
+      card.failures += vu.failures;
+      const speedRowsFor = speedRows.filter((r) => r.group === claim.parent || r.group === variant);
+      const outTok = speedRowsFor.reduce((s, r) => s + r.outTokens, 0);
+      const outMs = speedRowsFor.reduce((s, r) => s + r.outMs, 0);
+      if (outMs > 0) card.outputTokPerSec = (outTok / outMs) * 1000;
+      card.logProviders = [...new Set([...card.logProviders, ...vu.logProviders])].sort();
+      card.logUpstreams = [...new Set([...card.logUpstreams, ...vu.logUpstreams])].sort();
+      card.providers = [...new Set([...card.providers, ...catalogEntry.providers])];
+      // re-label the flavor's rows so the provider split bar merges too
+      for (const r of ups) if (r.group === variant) r.group = claim.parent;
+    } else {
+      const rows = claim.ownRows
+        ? ups.filter((r) => r.group === variant)
+        : ups.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
+      if (!rows.length) continue;
+      const speedRowsFor = claim.ownRows
+        ? speedRows.filter((r) => r.group === variant)
+        : speedRows.filter((r) => r.group === claim.parent && suffixName(r.upstreamModel) === variant);
+      const sum = (pick: (r: q.UpstreamUsage) => number) => rows.reduce((s, r) => s + pick(r), 0);
+      const outTok = speedRowsFor.reduce((s, r) => s + r.outTokens, 0);
+      const outMs = speedRowsFor.reduce((s, r) => s + r.outMs, 0);
+      const top = [...rows].sort((a, b) => b.requests - a.requests)[0];
+      const variantCard: VariantCard = {
+        ...catalogEntry,
+        provider: top?.provider ?? catalogEntry.providers[0] ?? null,
+        requests: sum((r) => r.requests),
+        tokens: sum((r) => r.tokens),
+        failures: sum((r) => r.failures),
+        outputTokPerSec: outMs > 0 ? (outTok / outMs) * 1000 : null,
+      };
+      card.variants = [...(card.variants ?? []), variantCard].sort((a, b) => a.name.localeCompare(b.name));
+    }
     const idx = models.findIndex((m) => m.name === variant);
     if (idx >= 0) models.splice(idx, 1);
   }
@@ -491,16 +553,43 @@ export async function createServer(cfg: Config, deps: ServerDeps = {}) {
     );
   };
 
+  /** Same-upstream flavor aliases → parent, applied wherever the dashboard
+   *  groups by model. Recomputed at most once a minute: the live tick
+   *  refreshes the chart every second and the underlying detection is an
+   *  all-time aggregate not worth repeating per request. */
+  let mergesCache: { at: number; map: Map<string, string> } | null = null;
+  const modelMerges = async (): Promise<Map<string, string>> => {
+    if (mergesCache && Date.now() - mergesCache.at < 60_000) return mergesCache.map;
+    const [info, usage, ups] = await Promise.all([
+      modelInfo().catch(() => ({ configured: false, models: [] as ModelInfo[] })),
+      Promise.resolve(q.modelUsage(db, "all")),
+      Promise.resolve(q.modelUpstreams(db, "all")),
+    ]);
+    const map = new Map<string, string>();
+    for (const [variant, claim] of variantClaims(info.models, usage, ups)) {
+      if (claim.ownRows && claim.sameUpstream) map.set(variant, claim.parent);
+    }
+    mergesCache = { at: Date.now(), map };
+    return map;
+  };
+
   const api: Record<string, { GET?: Handler; POST?: Handler }> = {
     "/api/summary": {
       GET: gate((u) => Response.json(q.summary(db, q.parseDaysOrAll(u.searchParams.get("days"))))),
     },
     "/api/chart": {
-      GET: gate((u) =>
-        Response.json(
-          q.chart(db, q.parseDays(u.searchParams.get("days")), q.parseGroup(u.searchParams.get("group"))),
-        ),
-      ),
+      GET: gate(async (u) => {
+        const group = q.parseGroup(u.searchParams.get("group"));
+        const chart = q.chart(db, q.parseDays(u.searchParams.get("days")), group);
+        // same-upstream flavor aliases fold into their parent everywhere the
+        // view groups by model; the provider view keeps them distinct so the
+        // serving breakdown stays visible
+        if (group === "model") {
+          const merges = await modelMerges();
+          chart.rows = mergeChartRows(chart.rows, merges);
+        }
+        return Response.json(chart);
+      }),
     },
     "/api/latency": {
       GET: gate((u) =>
