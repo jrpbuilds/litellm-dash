@@ -66,16 +66,44 @@ const HOST_PROVIDER: [RegExp, string][] = [
 /** Native providers that hide their api_base — brand by prefix instead. */
 const PREFIX_PROVIDER: Record<string, string> = { zai: "zai-coding" };
 
-/** The brand actually serving one deployment: api_base host first, then
- * known provider prefixes, then the raw LiteLLM prefix ("openai" names the
- * wire format, not the vendor). */
-function deploymentProvider(m: RawModel): string | null {
+/**
+ * Parses the `LITELLM_DASH_PROVIDERS` spec — same `https://api.example.com=
+ * example,...` format as the callback's `LITELLM_USAGE_PROVIDERS` — into
+ * (api_base prefix, brand) pairs. Set both to the same value so the Models
+ * page chips and the log table agree.
+ */
+export function parseProviderSpec(spec: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const pair of spec.split(",")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const base = pair.slice(0, eq).trim();
+    const name = pair.slice(eq + 1).trim();
+    if (base && name) out.push([base, name]);
+  }
+  return out;
+}
+
+const stripWww = (host: string) => host.replace(/^www\./i, "");
+
+/** The brand actually serving one deployment. With an api_base: the
+ * LITELLM_DASH_PROVIDERS spec first, then known brand hosts, then the
+ * hostname itself — mirroring the usage logger, so an unknown upstream
+ * ("openai/deepseek-chat" at api.deepseek.com) shows "api.deepseek.com"
+ * in chips and log rows alike, never the wire prefix. Without an api_base
+ * (native providers): known prefixes, then the wire-format prefix
+ * ("openai" names the client format, not the vendor). */
+function deploymentProvider(m: RawModel, providers: [string, string][]): string | null {
   const lp = m.litellm_params ?? {};
   const base = typeof lp.api_base === "string" ? lp.api_base : "";
   if (base) {
+    for (const [prefix, name] of providers) if (base.startsWith(prefix)) return name;
     try {
       const host = new URL(base).hostname;
-      for (const [re, name] of HOST_PROVIDER) if (re.test(host)) return name;
+      if (host) {
+        for (const [re, name] of HOST_PROVIDER) if (re.test(host)) return name;
+        return stripWww(host);
+      }
     } catch {
       // not a parsable URL — fall through to the prefix
     }
@@ -101,7 +129,7 @@ function modelList(raw: unknown): unknown[] | null {
   return null;
 }
 
-export function parseModels(raw: unknown): ModelInfo[] {
+export function parseModels(raw: unknown, providers: [string, string][] = []): ModelInfo[] {
   const list = modelList(raw);
   if (!list) return [];
   const out: ModelInfo[] = [];
@@ -112,7 +140,7 @@ export function parseModels(raw: unknown): ModelInfo[] {
     if (!name) continue;
     const upstream = typeof m.litellm_params?.model === "string" ? m.litellm_params.model : null;
     const info = (m.model_info ?? {}) as Record<string, unknown>;
-    const provider = deploymentProvider(m);
+    const provider = deploymentProvider(m, providers);
     out.push({
       name,
       providers: provider ? [provider] : [],
@@ -210,6 +238,7 @@ function mergeModel(info: ModelInfo | undefined, listed: ModelInfo | undefined):
 export function makeModelInfoFetcher(cfg: Config, fetchImpl: FetchLike = fetch): ModelInfoFetcher {
   const origin = proxyOrigin(cfg.proxyUrl);
   if (!origin) return async () => EMPTY;
+  const providers = parseProviderSpec(cfg.providerSpec);
   return cached(async () => {
     try {
       // The catalog is public. A failed list means we cannot tell which
@@ -217,14 +246,14 @@ export function makeModelInfoFetcher(cfg: Config, fetchImpl: FetchLike = fetch):
       // only sent to /model/info, and that failure does not hide the list.
       const listRaw = await getJson(fetchImpl, `${origin}/v1/models`, { accept: "application/json" });
       if (listRaw == null) return EMPTY;
-      const listed = parseModels(listRaw);
+      const listed = parseModels(listRaw, providers);
       let detailed: ModelInfo[] = [];
       if (cfg.proxyToken) {
         const raw = await getJson(fetchImpl, `${origin}/model/info`, {
           accept: "application/json",
           authorization: `Bearer ${cfg.proxyToken}`,
         });
-        if (raw) detailed = parseModels(raw);
+        if (raw) detailed = parseModels(raw, providers);
       }
       const byName = new Map<string, ModelInfo>();
       for (const m of detailed) {

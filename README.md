@@ -46,6 +46,7 @@ Set in `.env` (see [`.env.example`](.env.example)) or the process environment.
 | `LITELLM_DASH_TRUST_PROXY` | `0` | Trust `X-Forwarded-*` / `CF-Connecting-IP` headers |
 | `LITELLM_DASH_PROXY_URL` | | LiteLLM base URL. Lists every model via public `GET /v1/models` |
 | `LITELLM_DASH_PROXY_TOKEN` | | Optional master key for `GET /model/info` (provider, price, capabilities). Only `http:` and `https:` URLs are called |
+| `LITELLM_DASH_PROVIDERS` | | `https://api.example.com=example,...` brands upstream api_bases on the Models page; unknown hosts show their hostname. Set the callback's `LITELLM_USAGE_PROVIDERS` to the same value so chips match the log table |
 
 Callback settings (set in the LiteLLM container):
 

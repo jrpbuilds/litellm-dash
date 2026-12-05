@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { RateLimiter } from "../src/auth";
-import { makeModelInfoFetcher, parseModels, proxyOrigin, type FetchLike } from "../src/modelinfo";
+import { makeModelInfoFetcher, parseModels, parseProviderSpec, proxyOrigin, type FetchLike } from "../src/modelinfo";
 import { iso, startServer, stubModelInfo, tempUsageDb, testConfig } from "./helpers";
 
 let data: ReturnType<typeof tempUsageDb>;
@@ -450,6 +450,39 @@ describe("model info fetcher", () => {
     expect(models.map((m) => m.name)).toEqual(["kept", "reasoner"]);
     expect(models[0]).toMatchObject({ providers: ["custom"], contextWindow: 4096, upstream: "openai/kept" });
     expect(models[1]).toMatchObject({ reasoning: true, providers: [] });
+  });
+
+  test("provider naming mirrors the callback: spec, brand hosts, hostname, then prefix", () => {
+    const unknown = {
+      data: [{ model_name: "chat", litellm_params: { model: "openai/deepseek-chat", api_base: "https://api.deepseek.com/v1" } }],
+    };
+    // an unknown upstream shows its hostname — same as the log table — never the wire prefix
+    expect(parseModels(unknown)[0]?.providers).toEqual(["api.deepseek.com"]);
+    // LITELLM_DASH_PROVIDERS brands by api_base prefix and wins over everything
+    expect(parseModels(unknown, parseProviderSpec("https://api.deepseek.com=deepseek"))[0]?.providers).toEqual(["deepseek"]);
+    // www. is stripped, matching the callback's hostname fallback
+    const www = { data: [{ model_name: "chat", litellm_params: { model: "openai/x", api_base: "https://www.example.host/v1" } }] };
+    expect(parseModels(www)[0]?.providers).toEqual(["example.host"]);
+    // known brand hosts still win over the bare hostname
+    const branded = { data: [{ model_name: "v", litellm_params: { model: "openai/v", api_base: "https://api.routeway.ai/v1" } }] };
+    expect(parseModels(branded)[0]?.providers).toEqual(["routeway"]);
+    // without a parsable api_base: known prefix brand, raw wire prefix, prefix fallback
+    const native = {
+      data: [
+        { model_name: "a", litellm_params: { model: "zai/a" } },
+        { model_name: "b", litellm_params: { model: "openai/b" } },
+        { model_name: "c", litellm_params: { model: "openai/c", api_base: "not a url" } },
+      ],
+    };
+    expect(parseModels(native).map((m) => m.providers)).toEqual([["zai-coding"], ["openai"], ["openai"]]);
+  });
+
+  test("parseProviderSpec keeps base=name pairs and drops junk", () => {
+    expect(parseProviderSpec("https://a=x, b=y ,, =z, nope")).toEqual([
+      ["https://a", "x"],
+      ["b", "y"],
+    ]);
+    expect(parseProviderSpec("")).toEqual([]);
   });
 
   test("parses the public /v1/models list without treating owned_by as the provider", () => {

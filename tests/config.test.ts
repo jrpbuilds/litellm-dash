@@ -29,6 +29,7 @@ describe("loadConfig", () => {
       LITELLM_DASH_TRUST_PROXY: "true",
       LITELLM_DASH_PROXY_URL: "http://litellm:4000/",
       LITELLM_DASH_PROXY_TOKEN: "mk",
+      LITELLM_DASH_PROVIDERS: "https://api.example.com=example",
     });
     expect(cfg).toEqual({
       host: "0.0.0.0",
@@ -43,6 +44,7 @@ describe("loadConfig", () => {
       trustProxy: true,
       proxyUrl: "http://litellm:4000/",
       proxyToken: "mk",
+      providerSpec: "https://api.example.com=example",
     });
   });
 

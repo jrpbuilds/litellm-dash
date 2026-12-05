@@ -22,6 +22,8 @@ export interface Config {
   proxyUrl: string;
   /** Master key for /model/info. The public /v1/models list does not need it. */
   proxyToken: string;
+  /** Raw `https://api.example.com=example,...` spec branding upstream api_bases. */
+  providerSpec: string;
 }
 
 type Env = Record<string, string | undefined>;
@@ -54,6 +56,7 @@ export function loadConfig(env: Env = Bun.env): Config {
     trustProxy: truthy(env.LITELLM_DASH_TRUST_PROXY),
     proxyUrl: env.LITELLM_DASH_PROXY_URL ?? "",
     proxyToken: env.LITELLM_DASH_PROXY_TOKEN ?? "",
+    providerSpec: env.LITELLM_DASH_PROVIDERS ?? "",
   };
 }
 
