@@ -266,40 +266,93 @@ const STAT_DEFS = [
   { label: "Total tokens", pick: (s: Summary) => s.tokens, fmt: fmtTokens },
   { label: "Requests", pick: (s: Summary) => s.requests, fmt: (n: number) => String(Math.round(n)) },
 ] as const;
-/** The value currently on screen per card — tween start point, so a new tick
- *  mid-count retargets from where the number actually is. */
-const statShown: number[] = [0, 0];
-const statRafs: (number | null)[] = [null, null];
+/** Formatted value the odometer DOM currently shows, per card. */
+const odoStr: (string | null)[] = [null, null];
 
-/** Count the card's value to its new number. First paint counts up from
- *  zero (matching the bars growing in); live ticks tween from the displayed
- *  value, so numbers glide instead of jumping. Reduced motion and hidden
- *  tabs snap straight to the target. */
-function tweenStat(el: HTMLElement, index: number, to: number, fmt: (n: number) => string): void {
-  if (statRafs[index] != null) cancelAnimationFrame(statRafs[index]!);
-  const finish = () => {
-    statShown[index] = to;
-    el.textContent = fmt(to);
-  };
-  const from = statShown[index] ?? 0;
-  if (from === to || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    finish();
+/** Build the value's odometer columns. Digits get the cycle 0-9 twice so a
+ *  9→0 roll keeps the same direction; other characters are static glyphs. */
+function odoBuild(el: HTMLElement, str: string, atZero: boolean): void {
+  el.textContent = "";
+  [...str].forEach((ch, pos) => {
+    if (!/\d/.test(ch)) {
+      const sym = document.createElement("span");
+      sym.className = "dchar";
+      sym.textContent = ch;
+      el.append(sym);
+      return;
+    }
+    const col = document.createElement("span");
+    col.className = "dcol";
+    col.dataset.pos = String(pos);
+    const strip = document.createElement("i");
+    strip.className = "dstrip";
+    for (let d = 0; d < 20; d++) {
+      const row = document.createElement("b");
+      row.textContent = String(d % 10);
+      strip.append(row);
+    }
+    strip.dataset.at = String(atZero ? 0 : Number(ch));
+    if (!atZero) strip.style.transition = "none";
+    strip.style.transform = `translateY(-${strip.dataset.at}em)`;
+    col.append(strip);
+    el.append(col);
+  });
+}
+
+/** Roll the card's value to its new formatted number, odometer-style: every
+ *  changed digit slides to the new digit with a short transition, so a +1
+ *  request visibly rolls exactly one digit. First paint and value reshapes
+ *  (999.9k → 1.0M) build at zeros and roll in like the bars growing; a live
+ *  tick mid-roll retargets smoothly. Reduced motion and hidden tabs land
+ *  directly on the value. */
+function odometer(el: HTMLElement, index: number, str: string): void {
+  const prev = odoStr[index];
+  if (prev === str) return;
+  const instant = document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const sameShape =
+    prev !== null && prev.length === str.length && [...str].every((ch, i) => /\d/.test(ch) === /\d/.test(prev[i]!));
+  if (prev === null || !sameShape) {
+    if (instant) {
+      odoBuild(el, str, false);
+      odoStr[index] = str;
+      return;
+    }
+    // build at zeros and fall through: the digits roll in like the bars grow
+    odoBuild(el, str.replace(/\d/g, "0"), true);
+    odoStr[index] = str.replace(/\d/g, "0");
+  } else if (instant) {
+    odoBuild(el, str, false);
+    odoStr[index] = str;
     return;
   }
-  const t0 = performance.now();
-  const tick = (t: number) => {
-    const p = Math.min(1, (t - t0) / 600);
-    const v = from + (to - from) * (1 - (1 - p) ** 3);
-    statShown[index] = v;
-    el.textContent = fmt(Math.round(v));
-    if (p < 1) {
-      statRafs[index] = requestAnimationFrame(tick);
-    } else {
-      statRafs[index] = null;
-      finish();
+  for (const col of el.querySelectorAll<HTMLElement>(".dcol")) {
+    const strip = col.firstElementChild as HTMLElement;
+    const cur = Number(strip.dataset.at ?? 0);
+    const target = Number(str[Number(col.dataset.pos ?? 0)]);
+    const base = ((cur % 10) + 10) % 10;
+    const delta = (((target - base) % 10) + 10) % 10;
+    const dir = delta <= 5 ? delta : delta - 10; // roll the short way
+    if (dir === 0) continue;
+    let from = cur;
+    const reposition = (pos: number) => {
+      // silent jump to the same digit in the other cycle — never visible
+      strip.style.transition = "none";
+      strip.style.transform = `translateY(-${pos}em)`;
+      strip.dataset.at = String(pos);
+      void strip.offsetHeight; // flush so the roll after it transitions
+    };
+    if (from + dir < 0) {
+      reposition(from + 10);
+      from += 10;
+    } else if (from + dir > 19) {
+      reposition(from - 10);
+      from -= 10;
     }
-  };
-  statRafs[index] = requestAnimationFrame(tick);
+    strip.style.transition = "";
+    strip.style.transform = `translateY(-${from + dir}em)`;
+    strip.dataset.at = String(from + dir);
+  }
+  odoStr[index] = str;
 }
 
 function renderCards(s: Summary) {
@@ -309,22 +362,20 @@ function renderCards(s: Summary) {
   const skel = container.querySelector(".skelbar");
   const els = container.querySelectorAll<HTMLElement>(".statcard .value");
   if (!container.childElementCount || skel || els.length !== STAT_DEFS.length) {
-    statShown.fill(0);
     container.innerHTML = STAT_DEFS.map(
       (d) =>
         `<div class="card statcard"><div class="label">${d.label}</div><div class="value"></div></div>`,
     ).join("");
     const fresh = container.querySelectorAll<HTMLElement>(".statcard .value");
-    STAT_DEFS.forEach((d, i) => tweenStat(fresh[i]!, i, d.pick(s), d.fmt));
+    STAT_DEFS.forEach((d, i) => {
+      odoStr[i] = null;
+      odometer(fresh[i]!, i, d.fmt(d.pick(s)));
+    });
     return;
   }
   // Live ticks: DOM must not churn (re-rendering the whole grid resets hover
-  // states) — count only the values that actually changed.
-  STAT_DEFS.forEach((d, i) => {
-    const to = d.pick(s);
-    if (Math.round(statShown[i]) === to && els[i]!.textContent === d.fmt(to)) return;
-    tweenStat(els[i]!, i, to, d.fmt);
-  });
+  // states) — roll only the values whose formatted digits actually changed.
+  STAT_DEFS.forEach((d, i) => odometer(els[i]!, i, d.fmt(d.pick(s))));
 }
 
 // ----------------------------------------------------------------- chart

@@ -204,6 +204,29 @@ h1 {
   font-variant-numeric: tabular-nums;
   margin-top: 6px;
   letter-spacing: -0.01em;
+  line-height: 1;
+}
+/* Odometer digits: each digit is a 1em window over a sliding 0-9 strip, so
+   live ticks roll the changed digit instead of swapping text. */
+.statcard .value .dcol,
+.statcard .value .dchar {
+  display: inline-block;
+  height: 1em;
+  line-height: 1;
+  vertical-align: bottom;
+}
+.statcard .value .dcol {
+  overflow: hidden;
+}
+.statcard .value .dstrip {
+  display: block;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.statcard .value .dstrip b {
+  display: block;
+  height: 1em;
+  font-weight: inherit;
 }
 .statcard .value.ok {
   color: var(--ok);
