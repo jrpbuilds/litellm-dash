@@ -204,10 +204,6 @@ h1 {
   font-variant-numeric: tabular-nums;
   margin-top: 6px;
   letter-spacing: -0.01em;
-  transition: opacity 0.18s ease;
-}
-.statcard .value.update {
-  opacity: 0.35;
 }
 .statcard .value.ok {
   color: var(--ok);

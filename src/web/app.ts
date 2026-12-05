@@ -262,40 +262,68 @@ function setStatus(kind: "live" | "nodb" | "down"): void {
 
 // ------------------------------------------------------------- stat cards
 
+const STAT_DEFS = [
+  { label: "Total tokens", pick: (s: Summary) => s.tokens, fmt: fmtTokens },
+  { label: "Requests", pick: (s: Summary) => s.requests, fmt: (n: number) => String(Math.round(n)) },
+] as const;
+/** The value currently on screen per card — tween start point, so a new tick
+ *  mid-count retargets from where the number actually is. */
+const statShown: number[] = [0, 0];
+const statRafs: (number | null)[] = [null, null];
+
+/** Count the card's value to its new number. First paint counts up from
+ *  zero (matching the bars growing in); live ticks tween from the displayed
+ *  value, so numbers glide instead of jumping. Reduced motion and hidden
+ *  tabs snap straight to the target. */
+function tweenStat(el: HTMLElement, index: number, to: number, fmt: (n: number) => string): void {
+  if (statRafs[index] != null) cancelAnimationFrame(statRafs[index]!);
+  const finish = () => {
+    statShown[index] = to;
+    el.textContent = fmt(to);
+  };
+  const from = statShown[index] ?? 0;
+  if (from === to || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    finish();
+    return;
+  }
+  const t0 = performance.now();
+  const tick = (t: number) => {
+    const p = Math.min(1, (t - t0) / 600);
+    const v = from + (to - from) * (1 - (1 - p) ** 3);
+    statShown[index] = v;
+    el.textContent = fmt(Math.round(v));
+    if (p < 1) {
+      statRafs[index] = requestAnimationFrame(tick);
+    } else {
+      statRafs[index] = null;
+      finish();
+    }
+  };
+  statRafs[index] = requestAnimationFrame(tick);
+}
+
 function renderCards(s: Summary) {
-  const cards = [
-    { label: "Total tokens", value: fmtTokens(s.tokens) },
-    { label: "Requests", value: String(s.requests) },
-  ];
-  const fresh = cards
-    .map(
-      (c) =>
-        `<div class="card statcard"><div class="label">${c.label}</div><div class="value">${c.value}</div></div>`,
-    )
-    .join("");
   const container = $("cards");
   // First paint OR a skeleton pass left placeholders in place → replace the
-  // whole grid (the crossfade path below assumes real label/value nodes).
+  // whole grid; the in-place path below assumes real label/value nodes.
   const skel = container.querySelector(".skelbar");
-  if (!container.childElementCount || skel) {
-    container.innerHTML = fresh;
+  const els = container.querySelectorAll<HTMLElement>(".statcard .value");
+  if (!container.childElementCount || skel || els.length !== STAT_DEFS.length) {
+    statShown.fill(0);
+    container.innerHTML = STAT_DEFS.map(
+      (d) =>
+        `<div class="card statcard"><div class="label">${d.label}</div><div class="value"></div></div>`,
+    ).join("");
+    const fresh = container.querySelectorAll<HTMLElement>(".statcard .value");
+    STAT_DEFS.forEach((d, i) => tweenStat(fresh[i]!, i, d.pick(s), d.fmt));
     return;
   }
-  // Polls every 10s: crossfade values that actually changed — DOM must not
-  // churn (re-rendering the whole grid resets hover states).
-  const current = container.querySelectorAll<HTMLElement>(".statcard .value");
-  if (current.length !== cards.length) {
-    container.innerHTML = fresh;
-    return;
-  }
-  cards.forEach((c, i) => {
-    const el = current[i];
-    if (el.textContent === c.value) return;
-    el.classList.add("update");
-    setTimeout(() => {
-      el.textContent = c.value;
-      el.classList.remove("update");
-    }, 180);
+  // Live ticks: DOM must not churn (re-rendering the whole grid resets hover
+  // states) — count only the values that actually changed.
+  STAT_DEFS.forEach((d, i) => {
+    const to = d.pick(s);
+    if (Math.round(statShown[i]) === to && els[i]!.textContent === d.fmt(to)) return;
+    tweenStat(els[i]!, i, to, d.fmt);
   });
 }
 
@@ -355,9 +383,15 @@ type BarFrame = {
   max: number;
 };
 let frame: BarFrame | null = null;
-let chartProgress = 1; // 0..1 grow-in ease
+let chartProgress = 1; // 0..1 ease driving either the grow-in or the morph
 let chartRaf = 0;
 let chartKey = ""; // data last drawn — identical data never re-animates
+/** Per-bucket totals on screen right now — the morph start point, so a live
+ *  tick tweens the bars from their current heights instead of re-growing. */
+let drawnTotals: number[] | null = null;
+/** Set = morph per bucket toward `to` from `from`; null = the classic
+ *  grow-in from zero (first paint, period/group change, new layout). */
+let anim: { from: number[]; to: number[] } | null = null;
 
 /** Solid + bar-gradient variants for a series color. Model mode picks from
  *  the fixed palette by the server's all-time usage rank; provider mode
@@ -468,14 +502,19 @@ function renderChart(c: ChartResp) {
 
   frame = { canvas, series, labels, max };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const key = JSON.stringify([dayTotals, series.map((s) => s.daily)]);
+  const key = JSON.stringify([c.buckets, dayTotals, series.map((s) => s.daily)]);
   if (reduced || key === chartKey) {
     chartKey = key;
+    anim = null;
     chartProgress = 1;
     drawChartFrame();
   } else {
     chartKey = key;
-    animateBars();
+    // Same bucket count as the frame on screen (a live tick, not a period or
+    // grouping switch) → morph from the drawn heights. Otherwise grow in.
+    anim = drawnTotals !== null && drawnTotals.length === dayTotals.length ? { from: drawnTotals, to: dayTotals } : null;
+    chartProgress = 0;
+    animateBars(anim ? 420 : 460);
   }
 
   // axes + gridlines
@@ -559,7 +598,17 @@ function drawChartFrame() {
 
   const layout = barLayout(w, labels.length);
   const y = (v: number) => h - (v / max) * (h - 10);
-  const scaled = series.map((s) => s.daily.map((v) => v * chartProgress));
+  const scaled = series.map((s) =>
+    s.daily.map((v, b) => {
+      if (!anim) return v * chartProgress;
+      // morph: every segment of bucket b scales by the bucket's tweened
+      // total, so stacks glide from the old heights to the new ones
+      const to = anim.to[b] ?? 0;
+      const from = anim.from[b] ?? 0;
+      const ratio = to > 0 ? (from + (to - from) * chartProgress) / to : from > 0 ? 1 - chartProgress : 0;
+      return v * ratio;
+    }),
+  );
   const radius = Math.min(3, layout.barW / 4);
   const rounded = typeof ctx.roundRect === "function";
 
@@ -598,11 +647,14 @@ function drawChartFrame() {
     if (rounded && radius > 0) ctx.restore();
   }
   ctx.globalAlpha = 1;
+  drawnTotals = labels.map((_, b) => scaled.reduce((m, arr) => m + (arr[b] ?? 0), 0));
 }
 
-/** Ease the bars in from zero. Skipped for reduced motion, and identical
- *  data (poll refreshes, hover re-renders) never re-animates. A background
- *  tab never fires rAF, so a timeout snaps the final frame in afterwards. */
+/** Ease the chart to its new frame: grow-in from zero on layout changes,
+ *  a per-bucket morph between old and new heights on live data ticks.
+ *  Skipped for reduced motion, and identical data never re-animates. A
+ *  background tab never fires rAF, so a timeout snaps the final frame in
+ *  afterwards. */
 function animateBars(duration = 460) {
   cancelAnimationFrame(chartRaf);
   if (document.hidden) {
