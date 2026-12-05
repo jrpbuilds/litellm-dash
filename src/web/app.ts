@@ -449,6 +449,10 @@ let chartKey = ""; // data last drawn — identical data never re-animates
 /** Per-bucket totals on screen right now — the morph start point, so a live
  *  tick tweens the bars from their current heights instead of re-growing. */
 let drawnTotals: number[] | null = null;
+/** Metric those totals are denominated in. A metric switch changes units
+ *  (tokens vs requests), so it must grow in fresh — morphing across units
+ *  starts at a from/to ratio of thousands and flashes full-height bars. */
+let drawnMetric: "tokens" | "requests" = "tokens";
 /** Set = morph per bucket toward `to` from `from`; null = the classic
  *  grow-in from zero (first paint, period/group change, new layout). */
 let anim: { from: number[]; to: number[] } | null = null;
@@ -570,9 +574,13 @@ function renderChart(c: ChartResp) {
     drawChartFrame();
   } else {
     chartKey = key;
-    // Same bucket count as the frame on screen (a live tick, not a period or
-    // grouping switch) → morph from the drawn heights. Otherwise grow in.
-    anim = drawnTotals !== null && drawnTotals.length === dayTotals.length ? { from: drawnTotals, to: dayTotals } : null;
+    // Same bucket count AND same metric as the frame on screen (a live tick)
+    // → morph from the drawn heights. A metric switch changes units, a period
+    // or grouping change changes the bucket count — both grow in from zero.
+    anim =
+      drawnTotals !== null && drawnMetric === chartMetric && drawnTotals.length === dayTotals.length
+        ? { from: drawnTotals, to: dayTotals }
+        : null;
     chartProgress = 0;
     animateBars(anim ? 420 : 460);
   }
@@ -708,6 +716,7 @@ function drawChartFrame() {
   }
   ctx.globalAlpha = 1;
   drawnTotals = labels.map((_, b) => scaled.reduce((m, arr) => m + (arr[b] ?? 0), 0));
+  drawnMetric = chartMetric;
 }
 
 /** Ease the chart to its new frame: grow-in from zero on layout changes,
