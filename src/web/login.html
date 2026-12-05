@@ -18,21 +18,40 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <!-- Works without JS: the form posts natively and the 303 response sets the cookie. -->
+    <!-- Works without JS: the form posts natively and the 303 response sets the
+         cookie. loginfx.ts only adds ambience (lattice, ripples, password
+         reveal) — it never touches the submit path. The aurora blobs are pure
+         CSS so the canvas only has to draw dots + rings. -->
+    <div class="aurora a1" aria-hidden="true"></div>
+    <div class="aurora a2" aria-hidden="true"></div>
+    <div class="aurora a3" aria-hidden="true"></div>
+    <canvas id="loginfx" aria-hidden="true"></canvas>
     <main class="page loginpage" id="loginview">
       <form class="card loginform" id="loginform" method="post" action="/api/login">
         <div class="loginlogo" aria-hidden="true">
-          <svg width="44" height="44" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1a1f" stroke="#2e2e36" stroke-width="2"/><rect x="10" y="36" width="12" height="14" rx="3" fill="#52525b"/><rect x="26" y="26" width="12" height="24" rx="3" fill="#7aa2f7"/><rect x="42" y="16" width="12" height="34" rx="3" fill="#3ecf8e"/></svg>
+          <svg width="52" height="52" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="60" height="60" rx="14" fill="#1a1a1f" stroke="#2e2e36" stroke-width="2"/><rect class="bar b1" x="10" y="36" width="12" height="14" rx="3" fill="#52525b"/><rect class="bar b2" x="26" y="26" width="12" height="24" rx="3" fill="#7aa2f7"/><rect class="bar b3" x="42" y="16" width="12" height="34" rx="3" fill="#3ecf8e"/></svg>
         </div>
+        <p class="loginkicker">LiteLLM Dash</p>
         <h1>Gateway Usage</h1>
         <p class="pagesub">Sign in to see your LiteLLM usage.</p>
         <input name="username" placeholder="Username" autocomplete="username" required />
-        <input name="password" type="password" placeholder="Password" autocomplete="current-password" required />
+        <div class="pwwrap">
+          <input name="password" type="password" placeholder="Password" autocomplete="current-password" required />
+          <button type="button" class="pwtoggle" aria-label="Show password" aria-pressed="false">
+            <svg class="eye" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.06 12.35a1 1 0 0 1 0-.7C3.42 8.13 7.21 5 12 5s8.58 3.13 9.94 6.65a1 1 0 0 1 0 .7C20.58 15.87 16.79 19 12 19s-8.58-3.13-9.94-6.65Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eyeoff" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+          </button>
+        </div>
         <label class="remember"><input type="checkbox" name="remember" /> Remember me</label>
         <div class="loginmsg" id="loginmsg"></div>
         <button class="btn loginbtn" type="submit">Sign in</button>
       </form>
+      <!-- Same footer element and link as the dashboard — one treatment everywhere. -->
+      <footer>
+        <a href="https://github.com/jrpbuilds/litellm-dash" target="_blank" rel="noreferrer">litellm-dash</a>
+      </footer>
     </main>
     <script type="module" src="./app.ts"></script>
+    <script type="module" src="./loginfx.ts"></script>
   </body>
 </html>

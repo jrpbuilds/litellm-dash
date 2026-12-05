@@ -583,32 +583,109 @@ h1 {
   transform: translateY(1px);
 }
 
-/* Sign out: quiet by default, red on hover to signal "ends the session". */
+/* Sign out: the exact ghost component the login button uses, in red (it ends
+   the session) and kept small. Quiet red outline + red text at rest, tinted
+   fill on hover; no movement under the cursor, colors-only transition. */
 .btn.signout {
-  color: var(--muted);
-  border-color: transparent;
+  background: transparent;
+  color: #fca5a5;
+  border: 1px solid rgba(252, 165, 165, 0.45);
   padding: 6px 12px;
   font-size: 12px;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .btn.signout:hover {
-  color: #fca5a5;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(252, 165, 165, 0.12);
+  border-color: #fca5a5;
+  color: #fecaca;
 }
 .btn.signout[disabled] {
   opacity: 0.6;
   cursor: default;
   transform: none;
+  background: transparent;
 }
 
 
 /* --- login view ------------------------------------------------------ */
+/* Ambient layers behind the card: pure-CSS aurora blobs (compositor-only
+   transforms, zero canvas cost) plus the canvas lattice/ripples (loginfx.ts).
+   Fixed, full-viewport, behind everything. */
+.aurora {
+  position: fixed;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(70px);
+  pointer-events: none;
+  will-change: transform;
+}
+.aurora.a1 {
+  width: 55vmax;
+  height: 55vmax;
+  left: -14vmax;
+  top: -20vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(62, 207, 142, 0.13), transparent 65%);
+  animation: auroradrift1 26s ease-in-out infinite alternate;
+}
+.aurora.a2 {
+  width: 60vmax;
+  height: 60vmax;
+  right: -18vmax;
+  bottom: -24vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(122, 162, 247, 0.11), transparent 65%);
+  animation: auroradrift2 32s ease-in-out infinite alternate;
+}
+.aurora.a3 {
+  width: 36vmax;
+  height: 36vmax;
+  left: 36vw;
+  top: 32vh;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 175, 0, 0.06), transparent 65%);
+  animation: auroradrift3 22s ease-in-out infinite alternate;
+}
+@keyframes auroradrift1 {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    transform: translate(6vmax, 4vmax) scale(1.15);
+  }
+}
+@keyframes auroradrift2 {
+  from {
+    transform: translate(0, 0) scale(1.1);
+  }
+  to {
+    transform: translate(-5vmax, -6vmax) scale(0.95);
+  }
+}
+@keyframes auroradrift3 {
+  from {
+    transform: translate(0, 0) scale(0.9);
+  }
+  to {
+    transform: translate(-7vmax, 5vmax) scale(1.2);
+  }
+}
+#loginfx {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  display: block;
+}
 .loginpage .loginform {
-  animation: loginin 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: loginin 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes loginin {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(14px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -616,16 +693,22 @@ h1 {
   }
 }
 .loginpage {
+  position: relative;
+  z-index: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   max-width: none;
   padding: 20px;
-  /* soft brand glows behind the card — depth without leaving the palette */
-  background:
-    radial-gradient(560px 320px at 24% 8%, rgba(62, 207, 142, 0.055), transparent 70%),
-    radial-gradient(700px 420px at 86% 94%, rgba(122, 162, 247, 0.05), transparent 70%);
+}
+.loginpage footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  justify-content: center;
 }
 .loginlogo {
   margin-bottom: 2px;
@@ -633,12 +716,50 @@ h1 {
 .loginlogo svg {
   display: block;
 }
+/* The mark's three bars breathe like an equalizer — the usage motif. */
+.loginlogo .bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: logineq 3.6s ease-in-out infinite;
+}
+.loginlogo .b2 {
+  animation-delay: 0.45s;
+}
+.loginlogo .b3 {
+  animation-delay: 0.9s;
+}
+@keyframes logineq {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.62);
+  }
+}
 .loginform {
   width: min(340px, 90vw);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 28px;
+  padding: 30px 28px 26px;
+  /* Near-opaque gradient card — NO backdrop-filter: blurring over a live
+     canvas is what made the page sluggish. The aurora shows around it. */
+  background: linear-gradient(180deg, rgba(31, 31, 37, 0.97), rgba(22, 22, 27, 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.55),
+    0 0 90px rgba(62, 207, 142, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+.loginkicker {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ok);
+  opacity: 0.85;
 }
 .loginform h1 {
   font-size: 22px;
@@ -649,17 +770,65 @@ h1 {
   margin: 4px 0 6px;
 }
 .loginform input {
-  background: var(--bg);
+  background: rgba(14, 14, 16, 0.75);
   border: 1px solid var(--card-border);
   color: var(--text);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 14px;
   font-family: inherit;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 .loginform input:focus {
-  outline: 1px solid var(--ok);
+  outline: none;
   border-color: var(--ok);
+  box-shadow: 0 0 0 3px rgba(62, 207, 142, 0.14);
+}
+.pwwrap {
+  position: relative;
+  display: flex;
+}
+.pwwrap input {
+  width: 100%;
+  padding-right: 40px;
+}
+.pwtoggle {
+  /* JS-only control (body.fx is set by loginfx.ts): never a dead button. */
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pwtoggle:hover {
+  color: var(--text);
+}
+body.fx .pwtoggle {
+  display: flex;
+}
+.pwtoggle svg {
+  display: block;
+}
+.pwtoggle .eyeoff {
+  display: none;
+}
+.pwtoggle[aria-pressed="true"] .eye {
+  display: none;
+}
+.pwtoggle[aria-pressed="true"] .eyeoff {
+  display: block;
 }
 .loginform .remember {
   display: flex;
@@ -670,19 +839,38 @@ h1 {
   cursor: pointer;
   user-select: none;
 }
+.loginform .remember input {
+  accent-color: var(--ok);
+}
 .loginbtn {
-  background: var(--ok);
-  color: #0e0e10;
-  border: 0;
+  /* Ghost button in the dashboard's .btn/.signout language — but green:
+     quiet green outline + green text at rest, tinted fill on hover.
+     NO transform on hover (the button must not shift under the cursor);
+     only colors transition, all cheap. */
+  background: transparent;
+  color: var(--ok);
+  border: 1px solid rgba(62, 207, 142, 0.45);
   font-weight: 600;
-  padding: 10px;
+  padding: 11px;
   font-size: 13px;
+  border-radius: 8px;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .loginbtn:hover {
-  background: #5adba4;
+  background: rgba(62, 207, 142, 0.12);
+  border-color: var(--ok);
+  color: #5adba4;
+}
+.loginbtn:focus-visible {
+  outline: 2px solid var(--ok);
+  outline-offset: 2px;
 }
 .loginbtn:active {
   transform: translateY(1px);
+  background: rgba(62, 207, 142, 0.2);
 }
 .loginform .loginmsg {
   transition: opacity 0.15s ease;
@@ -691,6 +879,37 @@ h1 {
   color: var(--bad);
   font-size: 12px;
   min-height: 18px;
+}
+/* app.ts only writes the message text; loginfx watches it and shakes the card. */
+.loginform.loginshake {
+  animation: loginshake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes loginshake {
+  10%,
+  90% {
+    transform: translateX(-1px);
+  }
+  20%,
+  80% {
+    transform: translateX(2px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-4px);
+  }
+  40%,
+  60% {
+    transform: translateX(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loginpage .loginform,
+  .loginlogo .bar,
+  .loginform.loginshake,
+  .aurora {
+    animation: none;
+  }
 }
 
 .tablewrap {
